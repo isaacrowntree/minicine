@@ -49,6 +49,10 @@ app.OnActivate += (_, _) =>
         about.SetVersion(Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.0");
         about.SetComments("A poster wall for the videos in your folders. Plays with mpv.");
         about.SetLicenseType(Gtk.License.MitX11);
+        about.SetCopyright("© 2026 Isaac Rowntree · Zack Design");
+        about.SetWebsite("https://zackdesign.biz");
+        about.SetIssueUrl("https://github.com/isaacrowntree/reel/issues");
+        about.AddLink("Source on GitHub", "https://github.com/isaacrowntree/reel");
         about.Present(main.Win);
     });
     AppAction("shortcuts", () => Shortcuts.Show(main.Win), "<Control>question");

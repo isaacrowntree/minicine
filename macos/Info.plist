@@ -12,6 +12,7 @@
   <key>LSMinimumSystemVersion</key><string>$(MACOSX_DEPLOYMENT_TARGET)</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.entertainment</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSHumanReadableCopyright</key><string>© 2026 Isaac Rowntree · Zack Design. MIT licensed.</string>
   <key>NSDownloadsFolderUsageDescription</key><string>Reel shows the videos in your Downloads folder.</string>
   <key>CFBundleURLTypes</key>
   <array><dict>

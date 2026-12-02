@@ -24,6 +24,9 @@ struct ReelApp: App {
         .windowBackgroundDragBehavior(.enabled)
         .defaultSize(width: 1500, height: 940)
         .commands {
+            CommandGroup(replacing: .appInfo) {
+                Button("About Reel") { About.show() }
+            }
             CommandGroup(after: .newItem) {
                 Button("Rescan Library") { Task { await lib.scan() } }.keyboardShortcut("r")
             }
@@ -83,5 +86,28 @@ struct SettingsView: View {
         if p.runModal() == .OK {
             for u in p.urls where !lib.roots.contains(u) { lib.roots.append(u) }
         }
+    }
+}
+
+/// About panel: author, Zack Design and the source.
+enum About {
+    static func show() {
+        let credits = NSMutableAttributedString()
+        let body: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]
+        func text(_ s: String) { credits.append(NSAttributedString(string: s, attributes: body)) }
+        func link(_ s: String, _ url: String) {
+            var a = body; a[.link] = URL(string: url); a[.foregroundColor] = NSColor.linkColor
+            credits.append(NSAttributedString(string: s, attributes: a))
+        }
+        text("By Isaac Rowntree at ")
+        link("Zack Design", "https://zackdesign.biz")
+        text("\n")
+        link("Source on GitHub", "https://github.com/isaacrowntree/reel")
+        text("  ·  ")
+        link("Report a problem", "https://github.com/isaacrowntree/reel/issues")
+        let centred = NSMutableParagraphStyle(); centred.alignment = .center
+        credits.addAttribute(.paragraphStyle, value: centred, range: NSRange(location: 0, length: credits.length))
+        NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
+        NSApp.activate()
     }
 }

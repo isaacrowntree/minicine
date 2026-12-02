@@ -83,9 +83,27 @@ sealed class SettingsWindow : Window
         note.Margin = new Thickness(0, 22, 0, 0);
         root.Children.Add(note);
 
+        root.Children.Add(Header("About Reel"));
+        var version = typeof(SettingsWindow).Assembly.GetName().Version?.ToString(3) ?? "1.0";
+        var about = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Ui.Dim, FontSize = 12.5, LineHeight = 19 };
+        about.Inlines.Add(new System.Windows.Documents.Run($"Reel {version}, by Isaac Rowntree at ") { Foreground = Ui.White });
+        about.Inlines.Add(Link("Zack Design", "https://zackdesign.biz"));
+        about.Inlines.Add(new System.Windows.Documents.Run(". MIT licensed. ") { Foreground = Ui.White });
+        about.Inlines.Add(Link("Source on GitHub", "https://github.com/isaacrowntree/reel"));
+        about.Inlines.Add(new System.Windows.Documents.Run(" · "));
+        about.Inlines.Add(Link("Report a problem", "https://github.com/isaacrowntree/reel/issues"));
+        root.Children.Add(about);
+
         Content = root;
         FillFolders();
         UpdateButtons();
+    }
+
+    static System.Windows.Documents.Hyperlink Link(string text, string url)
+    {
+        var h = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run(text)) { NavigateUri = new Uri(url), Foreground = Ui.Accent };
+        h.RequestNavigate += (_, e) => { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true }); e.Handled = true; };
+        return h;
     }
 
     static TextBlock Header(string s)
