@@ -1,0 +1,578 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Reel;
+
+public sealed class Settings
+{
+    public List<string> Roots { get; set; } = [];
+    public bool AutoplayNext { get; set; } = true;
+    public string? PlayerPath { get; set; }      // override: any mpv-compatible player (mpv, mpv.net)
+}
+
+/// Scans folders, probes files, groups shows, fetches artwork, keeps watched/track state. Mirrors macos/Sources/Reel/Library.swift.
+public sealed class Library
+{
+    public static readonly HashSet<string> VideoExt = new(StringComparer.OrdinalIgnoreCase) { ".mkv", ".mp4", ".m4v", ".mov", ".avi", ".webm", ".ts", ".m2ts", ".wmv", ".flv" };
+    const double MinSeconds = 30;
+    public const int MetaVersion = 3;
+
+    sealed class CacheFile { public Dictionary<string, Probe> Probes { get; set; } = []; public Dictionary<string, Meta?> Meta { get; set; } = []; }
+    sealed class StateFile
+    {
+        public Dictionary<string, double> Played { get; set; } = [];
+        public Dictionary<string, double> Watched { get; set; } = [];
+        public Dictionary<string, TrackRule> RulesByPattern { get; set; } = [];
+        public Dictionary<string, TrackRule> RulesByShow { get; set; } = [];
+    }
+
+    public static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
+
+    readonly SynchronizationContext? ui = SynchronizationContext.Current;
+    readonly object gate = new();
+    CacheFile cache = new();
+    StateFile state = new();
+    readonly List<FileSystemWatcher> watchers = [];
+    CancellationTokenSource? debounce;
+    bool rescanPending, metaRunning;
+
+    public Settings Settings { get; private set; } = new();
+    public IReadOnlyList<Item> Items { get; private set; } = [];
+    public IReadOnlyList<Title> Titles { get; private set; } = [];
+    public bool Scanning { get; private set; }
+    public bool Loaded { get; private set; }
+    public string? Toast { get; private set; }
+    public Player Player { get; }
+
+    /// Raised (on the UI thread, if there was one when the library was created) whenever anything visible changes.
+    public event Action? Changed;
+    /// Raised when the player window closes, so the UI can bring itself forward.
+    public event Action? PlayerClosed;
+
+    public Library()
+    {
+        Settings = Load<Settings>(Paths.Settings) ?? new Settings();
+        var env = Environment.GetEnvironmentVariable("REEL_DIRS");
+        if (env is { Length: > 0 }) Settings.Roots = env.Split(Path.PathSeparator).ToList();   // this run only
+        else if (Settings.Roots.Count == 0) Settings.Roots = [Paths.DefaultDownloads()];
+        cache = Load<CacheFile>(Paths.Cache) ?? new();
+        state = Load<StateFile>(Paths.State) ?? new();
+        Player = new Player(this);
+    }
+
+    public async Task StartAsync()
+    {
+        await ScanAsync();
+        StartWatching();
+        Player.Reattach();
+    }
+
+    internal void Post(Action a) { if (ui is null) a(); else ui.Post(_ => a(), null); }
+    void Notify() => Post(() => Changed?.Invoke());
+    internal void Touch() => Notify();
+    internal void NotifyPlayerClosed() => Post(() => PlayerClosed?.Invoke());
+
+    static T? Load<T>(string path) where T : class
+    {
+        try { return File.Exists(path) ? JsonSerializer.Deserialize<T>(File.ReadAllText(path), Json) : null; } catch { return null; }
+    }
+    static void Save<T>(string path, T value)
+    {
+        var tmp = path + ".tmp";
+        File.WriteAllText(tmp, JsonSerializer.Serialize(value, Json));
+        File.Move(tmp, path, true);
+    }
+    void SaveCache() { lock (gate) Save(Paths.Cache, cache); }
+    void SaveState() { lock (gate) Save(Paths.State, state); }
+    public void SaveSettings() => Save(Paths.Settings, Settings);
+
+    public void SetRoots(List<string> roots)
+    {
+        Settings.Roots = roots;
+        SaveSettings();
+        StartWatching();
+        _ = ScanAsync();
+    }
+
+    public static string IdFor(string path) => Util.Md5(path)[..16];
+
+    // ---------- scanning ----------
+
+    sealed record FileEntry(string Path, long Size, long Mtime, DateTime Created) { public string Key => $"{Path}|{Size}|{Mtime}"; }
+
+    public async Task ScanAsync()
+    {
+        lock (gate) { if (Scanning) { rescanPending = true; return; } Scanning = true; }
+        Notify();
+        var roots = Settings.Roots.ToList();
+        var files = await Task.Run(() => Walk(roots));
+        var missing = files.Where(f => !cache.Probes.TryGetValue(f.Key, out var p) || p.Tracks is null).ToList();
+        var probed = new ConcurrentDictionary<string, Probe>();
+        await Parallel.ForEachAsync(missing, new ParallelOptions { MaxDegreeOfParallelism = 4 }, async (f, _) =>
+        {
+            if (await ProbeAsync(f.Path) is { } p) probed[f.Key] = p;
+        });
+        lock (gate) foreach (var (k, p) in probed) cache.Probes[k] = p;
+
+        var items = new List<Item>();
+        foreach (var f in files)
+        {
+            if (!cache.Probes.TryGetValue(f.Key, out var p) || p.Duration < MinSeconds) continue;
+            var parsed = Parser.Parse(f.Path, roots);
+            var kind = parsed.Kind == Kind.Movie && parsed.Year is null && p.Duration < 40 * 60 ? Kind.Video : parsed.Kind;
+            var id = IdFor(f.Path);
+            items.Add(new Item
+            {
+                Id = id, Path = f.Path, Title = parsed.Title, Year = parsed.Year, Season = parsed.Season, Episode = parsed.Episode, Kind = kind,
+                Probe = p, Size = f.Size, Added = f.Created, Resume = ResumeFor(f.Path), LastPlayed = PlayedDate(id), Watched = state.Watched.ContainsKey(id),
+            });
+        }
+        Items = items;
+        Rebuild();
+        SaveCache();
+        Loaded = true;
+        bool again;
+        lock (gate) { Scanning = false; again = rescanPending; rescanPending = false; }
+        Notify();
+        if (again) await ScanAsync(); else await FetchMetaAsync();
+    }
+
+    static List<FileEntry> Walk(List<string> roots)
+    {
+        var skip = new System.Text.RegularExpressions.Regex(@"^(node_modules|\.git|\.Trash.*|\$RECYCLE\.BIN)$|\.(app|rtfd|photoslibrary|fcpbundle|imovielibrary|tvlibrary)$",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        var outList = new List<FileEntry>();
+        void Go(string dir, int depth)
+        {
+            if (depth > 5) return;
+            IEnumerable<string> entries;
+            try { entries = Directory.EnumerateFileSystemEntries(dir); } catch { return; }
+            foreach (var e in entries)
+            {
+                var name = System.IO.Path.GetFileName(e);
+                if (name.StartsWith('.')) continue;
+                FileSystemInfo info = Directory.Exists(e) ? new DirectoryInfo(e) : new FileInfo(e);
+                if (info.Attributes.HasFlag(FileAttributes.Hidden) || info.Attributes.HasFlag(FileAttributes.System)) continue;
+                if (info is DirectoryInfo) { if (!skip.IsMatch(name)) Go(e, depth + 1); continue; }
+                if (!VideoExt.Contains(System.IO.Path.GetExtension(name)) || Parser.Sample.IsMatch(name)) continue;
+                var fi = (FileInfo)info;
+                outList.Add(new FileEntry(e, fi.Length, new DateTimeOffset(fi.LastWriteTimeUtc).ToUnixTimeSeconds(), fi.CreationTimeUtc));
+            }
+        }
+        foreach (var r in roots) if (Directory.Exists(r)) Go(r, 0);
+        return outList;
+    }
+
+    public static async Task<Probe?> ProbeAsync(string path)
+    {
+        var ff = Tools.Find("ffprobe");
+        if (ff is null) return null;
+        var (json, _) = await Tools.Run(ff, ["-v", "error", "-show_streams", "-show_format", "-of", "json", path]);
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            var streams = root.GetProperty("streams").EnumerateArray().ToList();
+            static string S(JsonElement e, string k) => e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
+            static int Int(JsonElement e, string k) => e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : 0;
+            static int Disp(JsonElement e, string k) => e.TryGetProperty("disposition", out var d) ? Int(d, k) : 0;
+            static string Tag(JsonElement e, string k) => e.TryGetProperty("tags", out var t) ? S(t, k) : "";
+            var v = streams.FirstOrDefault(s => S(s, "codec_type") == "video" && Disp(s, "attached_pic") == 0);
+            if (v.ValueKind != JsonValueKind.Object) return null;
+            var audio = streams.Where(s => S(s, "codec_type") == "audio").ToList();
+            var dv = (v.TryGetProperty("side_data_list", out var side) && side.EnumerateArray().Any(d =>
+                         System.Text.RegularExpressions.Regex.IsMatch(S(d, "side_data_type"), "dovi|dolby vision", System.Text.RegularExpressions.RegexOptions.IgnoreCase)))
+                     || S(v, "codec_tag_string").StartsWith("dvh", StringComparison.OrdinalIgnoreCase);
+            var trc = S(v, "color_transfer"); var pix = S(v, "pix_fmt");
+            var depth = int.TryParse(S(v, "bits_per_raw_sample"), out var bd) ? bd : pix.Contains("12") ? 12 : pix.Contains("10") ? 10 : 8;
+            var fmt = root.TryGetProperty("format", out var f) ? f : default;
+            double dur = double.TryParse(fmt.ValueKind == JsonValueKind.Object ? S(fmt, "duration") : "", System.Globalization.CultureInfo.InvariantCulture, out var d1) ? d1
+                : double.TryParse(S(v, "duration"), System.Globalization.CultureInfo.InvariantCulture, out var d2) ? d2 : 0;
+            var tracks = new List<Track>();
+            foreach (var (type, code) in new[] { ("audio", "audio"), ("subtitle", "sub") })
+            {
+                var n = 0;
+                foreach (var st in streams.Where(s => S(s, "codec_type") == type))
+                    tracks.Add(new Track
+                    {
+                        Type = code, N = ++n, Lang = Tag(st, "language"), Title = Tag(st, "title").Trim(), Codec = S(st, "codec_name"),
+                        Channels = Int(st, "channels"), IsDefault = Disp(st, "default") == 1, Forced = Disp(st, "forced") == 1,
+                    });
+            }
+            return new Probe
+            {
+                Duration = dur, Width = Int(v, "width"), Height = Int(v, "height"), Codec = S(v, "codec_name"), BitDepth = depth,
+                Hdr = dv ? "DV" : trc == "smpte2084" ? "HDR10" : trc == "arib-std-b67" ? "HLG" : "",
+                Channels = audio.Select(a => Int(a, "channels")).DefaultIfEmpty(0).Max(),
+                AudioLangs = audio.Select(a => Tag(a, "language")).Where(l => l.Length > 0).Distinct().ToList(),
+                Subs = streams.Count(s => S(s, "codec_type") == "subtitle"),
+                Tracks = tracks,
+            };
+        }
+        catch { return null; }
+    }
+
+    /// mpv keeps resume points in <watch-later-directory>/<MD5(path) uppercased>, with a `start=` line.
+    public static double ResumeFor(string path)
+    {
+        var f = System.IO.Path.Combine(Paths.WatchLater, Util.Md5(path).ToUpperInvariant());
+        try
+        {
+            foreach (var line in File.ReadLines(f))
+                if (line.StartsWith("start=", StringComparison.Ordinal) &&
+                    double.TryParse(line[6..], System.Globalization.CultureInfo.InvariantCulture, out var s)) return s;
+        }
+        catch { }
+        return 0;
+    }
+
+    DateTime? PlayedDate(string id) => state.Played.TryGetValue(id, out var ms) ? DateTimeOffset.FromUnixTimeMilliseconds((long)ms).UtcDateTime : null;
+
+    public void RefreshResume()
+    {
+        if (!Loaded) return;
+        foreach (var i in Items) { i.Resume = ResumeFor(i.Path); i.LastPlayed = PlayedDate(i.Id); i.Watched = state.Watched.ContainsKey(i.Id); }
+        Rebuild();
+        Notify();
+    }
+
+    void Rebuild()
+    {
+        var shows = new Dictionary<string, Title>();
+        var list = new List<Title>();
+        foreach (var it in Items)
+        {
+            if (it.ShowKey is { } key)
+            {
+                if (!shows.TryGetValue(key, out var s))
+                {
+                    s = new Title { Id = "show:" + key, Type = TitleType.Show, Name = it.Title, Item = it, Meta = MetaFor(it), Added = it.Added };
+                    shows[key] = s; list.Add(s);
+                }
+                s.Episodes.Add(it);
+            }
+            else list.Add(new Title { Id = it.Id, Type = it.Kind == Kind.Movie ? TitleType.Movie : TitleType.Video, Name = it.Title, Item = it, Meta = MetaFor(it), Added = it.Added, Played = it.LastPlayed });
+        }
+        foreach (var s in shows.Values)
+        {
+            s.Episodes.Sort((a, b) => (a.Season ?? 0, a.Episode ?? 0).CompareTo((b.Season ?? 0, b.Episode ?? 0)));
+            s.Added = s.Episodes.Max(e => e.Added);
+            s.Played = s.Episodes.Max(e => e.LastPlayed);
+            s.Item = NextEpisode(s.Episodes);
+        }
+        Titles = list;
+    }
+
+    public static Item NextEpisode(List<Item> eps)
+    {
+        var ip = eps.Where(e => e.InProgress).OrderByDescending(e => e.LastPlayed ?? DateTime.MinValue).FirstOrDefault();
+        if (ip is not null) return ip;
+        var i = eps.FindLastIndex(e => e.Watched || e.LastPlayed is not null);
+        if (i >= 0) return eps.Skip(i + 1).FirstOrDefault(e => !e.Watched) ?? eps[i];
+        return eps.FirstOrDefault(e => !e.Watched) ?? eps[0];
+    }
+
+    Meta? MetaFor(Item it) { lock (gate) return cache.Meta.TryGetValue(it.MetaKey, out var m) ? m : null; }
+
+    /// Rows for the home screen.
+    public IReadOnlyList<(string Name, IReadOnlyList<Title> Titles)> HomeRows()
+    {
+        var all = Titles;
+        var cont = all.Where(t => t.Item.InProgress || (t.Type == TitleType.Show && t.Played is not null && !t.Item.Watched && t.Episodes.Any(e => e.Watched)))
+            .OrderByDescending(t => t.Played ?? DateTime.MinValue).ToList();
+        var recent = all.Where(t => t.Type != TitleType.Video).OrderByDescending(t => t.Added).ToList();
+        var fancy = recent.Where(t => t.Item.Fancy).ToList();
+        return new List<(string, IReadOnlyList<Title>)>
+        {
+            ("Continue watching", cont), ("Recently added", recent.Take(20).ToList()),
+            ("Shows", recent.Where(t => t.Type == TitleType.Show).ToList()), ("Movies", recent.Where(t => t.Type == TitleType.Movie).ToList()),
+            ("4K & HDR", fancy.Count >= 2 ? fancy : []),
+            ("Other videos", all.Where(t => t.Type == TitleType.Video).OrderByDescending(t => t.Added).ToList()),
+        }.Where(r => r.Item2.Count > 0).ToList();
+    }
+
+    public Title? Hero() =>
+        HomeRows().FirstOrDefault(r => r.Name == "Continue watching").Titles?.FirstOrDefault()
+        ?? Titles.Where(t => t.Type != TitleType.Video).OrderByDescending(t => t.Added).FirstOrDefault() ?? Titles.FirstOrDefault();
+
+    public IReadOnlyList<Title> Search(string q)
+    {
+        q = q.ToLowerInvariant();
+        return Titles.Where(t => $"{t.Name} {t.Meta?.Name} {(t.Type == TitleType.Show ? "" : System.IO.Path.GetFileName(t.Item.Path))}".ToLowerInvariant().Contains(q)).ToList();
+    }
+
+    // ---------- actions ----------
+
+    public void Play(Item item, bool fromStart = false)
+    {
+        MarkPlayed(item);
+        ShowToast($"Opening {(item.Kind == Kind.Episode ? $"{item.Title} {item.EpLabel}" : item.Title)}");
+        _ = Player.PlayAsync(item, fromStart);
+    }
+
+    public void MarkPlayed(Item item)
+    {
+        state.Played[item.Id] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        item.LastPlayed = DateTime.UtcNow;
+        SaveState(); Rebuild(); Notify();
+    }
+
+    public Item? ItemAtPath(string path) => Items.FirstOrDefault(i => string.Equals(i.Path, path, Paths.IsWindows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
+
+    public Item? EpisodeAfter(Item item)
+    {
+        var show = Titles.FirstOrDefault(t => t.Id == "show:" + item.ShowKey);
+        var i = show?.Episodes.FindIndex(e => e.Id == item.Id) ?? -1;
+        return i >= 0 && i + 1 < show!.Episodes.Count ? show.Episodes[i + 1] : null;
+    }
+
+    public bool IsWatched(string id) => state.Watched.ContainsKey(id);
+
+    public void SetWatched(IEnumerable<Item> list, bool on)
+    {
+        foreach (var it in list)
+        {
+            if (on) state.Watched[it.Id] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(); else state.Watched.Remove(it.Id);
+            it.Watched = on;
+        }
+        SaveState(); Rebuild(); Notify();
+    }
+
+    public void SetLiveResume(string id, double t)
+    {
+        var it = Items.FirstOrDefault(i => i.Id == id);
+        if (it is null || Math.Abs(it.Resume - t) < 5) return;
+        it.Resume = t; Rebuild(); Notify();
+    }
+
+    public void Reveal(Item item) => Tools.Reveal(item.Path);
+
+    public string TrashDescription(IReadOnlyList<Item> list) =>
+        $"{list.Count} file{(list.Count == 1 ? "" : "s")}, {Util.Bytes(list.Sum(i => i.Size))}. You can restore {(list.Count == 1 ? "it" : "them")} from the {(Paths.IsWindows ? "Recycle Bin" : "Trash")}.";
+
+    /// Moves files to the Trash. A release folder (not a library root) goes too once nothing else in it is a video.
+    public async Task TrashAsync(IReadOnlyList<Item> list)
+    {
+        var going = list.Select(i => i.Path).ToHashSet();
+        var roots = Settings.Roots.Select(r => System.IO.Path.GetFullPath(r).TrimEnd(System.IO.Path.DirectorySeparatorChar)).ToHashSet();
+        var targets = new List<string>();
+        foreach (var it in list)
+        {
+            var parent = System.IO.Path.GetDirectoryName(it.Path)!;
+            var others = Directory.EnumerateFiles(parent).Any(f => VideoExt.Contains(System.IO.Path.GetExtension(f)) && !going.Contains(f));
+            var target = !roots.Contains(System.IO.Path.GetFullPath(parent).TrimEnd(System.IO.Path.DirectorySeparatorChar)) && !others ? parent : it.Path;
+            if (!targets.Contains(target)) targets.Add(target);
+        }
+        var ok = await Tools.Trash(targets);
+        ShowToast(ok ? $"Moved {(list.Count == 1 ? list[0].Title : $"{list.Count} files")} to the {(Paths.IsWindows ? "Recycle Bin" : "Trash")}" : "Couldn’t move to the Trash");
+        await ScanAsync();
+    }
+
+    CancellationTokenSource? toastCts;
+    public void ShowToast(string s)
+    {
+        Toast = s; Notify();
+        toastCts?.Cancel();
+        var cts = toastCts = new CancellationTokenSource();
+        _ = Task.Delay(2400, cts.Token).ContinueWith(t => { if (!t.IsCanceled) { Toast = null; Notify(); } });
+    }
+
+    // ---------- audio / subtitle choice ----------
+
+    public TrackChoice TrackChoiceFor(Item item)
+    {
+        lock (gate)
+            return TrackPicker.Choose(item, state.RulesByPattern.GetValueOrDefault(item.TrackSignature),
+                item.ShowKey is { } k ? state.RulesByShow.GetValueOrDefault(k) : null);
+    }
+
+    public int PatternCount(Item item) { var s = item.TrackSignature; return Items.Count(i => i.TrackSignature == s); }
+    public int RememberedPatterns => state.RulesByPattern.Count;
+
+    public void SetTrackRule(Item item, Track? audio, Track? sub, bool subOff)
+    {
+        var rule = new TrackRule(audio is null ? null : TrackRef.Of(audio), subOff || sub is null ? null : TrackRef.Of(sub), subOff);
+        lock (gate)
+        {
+            state.RulesByPattern[item.TrackSignature] = rule;
+            if (item.ShowKey is { } k) state.RulesByShow[k] = rule;
+        }
+        SaveState(); Notify();
+        if (Player.Current?.Id == item.Id) Player.ApplyTracks(TrackChoiceFor(item));
+    }
+
+    public void ClearTrackRule(Item item)
+    {
+        lock (gate)
+        {
+            state.RulesByPattern.Remove(item.TrackSignature);
+            if (item.ShowKey is { } k) state.RulesByShow.Remove(k);
+        }
+        SaveState(); Notify();
+        if (Player.Current?.Id == item.Id) Player.ApplyTracks(TrackChoiceFor(item));
+    }
+
+    public void ForgetTrackRules() { lock (gate) { state.RulesByPattern.Clear(); state.RulesByShow.Clear(); } SaveState(); Notify(); }
+
+    /// Track change made inside the player while it plays: remember it the same way.
+    internal void LearnTracks(Item item, int? aid, int? sid)
+    {
+        var current = TrackChoiceFor(item);
+        var a = item.AudioTracks.FirstOrDefault(t => t.N == aid);
+        var s = item.SubTracks.FirstOrDefault(t => t.N == sid);
+        if (a?.N == current.Audio?.N && s?.N == current.Sub?.N && (sid is null) == current.SubOff) return;
+        var rule = new TrackRule(a is null ? (current.Audio is null ? null : TrackRef.Of(current.Audio)) : TrackRef.Of(a), s is null ? null : TrackRef.Of(s), sid is null);
+        lock (gate)
+        {
+            state.RulesByPattern[item.TrackSignature] = rule;
+            if (item.ShowKey is { } k) state.RulesByShow[k] = rule;
+        }
+        SaveState(); Notify();
+    }
+
+    // ---------- watching folders ----------
+
+    void StartWatching()
+    {
+        foreach (var w in watchers) w.Dispose();
+        watchers.Clear();
+        foreach (var r in Settings.Roots.Where(Directory.Exists))
+        {
+            try
+            {
+                var w = new FileSystemWatcher(r) { IncludeSubdirectories = true, EnableRaisingEvents = true };
+                w.Created += (_, _) => ScheduleRescan(); w.Deleted += (_, _) => ScheduleRescan();
+                w.Renamed += (_, _) => ScheduleRescan(); w.Changed += (_, e) => { if (VideoExt.Contains(System.IO.Path.GetExtension(e.FullPath))) ScheduleRescan(); };
+                watchers.Add(w);
+            }
+            catch { }
+        }
+    }
+
+    void ScheduleRescan()
+    {
+        debounce?.Cancel();
+        var cts = debounce = new CancellationTokenSource();
+        _ = Task.Delay(3000, cts.Token).ContinueWith(t => { if (!t.IsCanceled) _ = ScanAsync(); });
+    }
+
+    // ---------- thumbnails ----------
+
+    static readonly SemaphoreSlim thumbGate = new(2);
+    static readonly ConcurrentDictionary<string, Task<string?>> thumbJobs = new();
+
+    /// A frame from inside the video. mpv tone-maps HDR/Dolby Vision (plain ffmpeg looks washed out); ffmpeg is the fallback.
+    public static Task<string?> ThumbnailAsync(Item item) => thumbJobs.GetOrAdd(item.Id, _ => MakeThumb(item));
+
+    static async Task<string?> MakeThumb(Item item)
+    {
+        var outFile = System.IO.Path.Combine(Paths.Thumbs, $"{item.Id}-w1920.jpg");
+        if (File.Exists(outFile)) return outFile;
+        await thumbGate.WaitAsync();
+        try
+        {
+            if (File.Exists(outFile)) return outFile;
+            var at = Math.Max(5, item.Probe.Duration * (item.Kind == Kind.Episode ? 0.3 : 0.18));
+            var tmp = Directory.CreateDirectory(System.IO.Path.Combine(Paths.Thumbs, "tmp-" + item.Id)).FullName;
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            if (Tools.Find("mpv") is { } mpv)
+                await Tools.Run(mpv, ["--no-config", "--really-quiet", $"--start={at.ToString("0.0", inv)}", "--frames=1", "--sid=no", "--aid=no",
+                    "--vo=image", "--vo-image-format=jpg", "--vo-image-jpeg-quality=88", $"--vo-image-outdir={tmp}", "--vf=scale=1920:-2", item.Path], 90_000);
+            var f = System.IO.Path.Combine(tmp, "00000001.jpg");
+            if (File.Exists(f)) File.Move(f, outFile, true);
+            else if (Tools.Find("ffmpeg") is { } ff)
+                foreach (var t in new[] { at, 3 })
+                {
+                    await Tools.Run(ff, ["-v", "error", "-y", "-ss", t.ToString("0.0", inv), "-i", item.Path, "-frames:v", "1", "-update", "1",
+                        "-vf", "scale=1920:-2:out_range=full,format=yuvj420p", "-q:v", "3", outFile], 90_000);
+                    if (File.Exists(outFile)) break;
+                }
+            try { Directory.Delete(tmp, true); } catch { }
+            return File.Exists(outFile) ? outFile : null;
+        }
+        finally { thumbGate.Release(); thumbJobs.TryRemove(item.Id, out _); }
+    }
+
+    static readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(20) };
+
+    /// Episode still from Cinemeta, cached on disk.
+    public static async Task<string?> StillAsync(string url)
+    {
+        var f = System.IO.Path.Combine(Paths.Art, $"still-{Util.Md5(url)[..16]}.jpg");
+        if (File.Exists(f)) return f;
+        try { var d = await http.GetByteArrayAsync(url); if (d.Length > 1000) { await File.WriteAllBytesAsync(f, d); return f; } } catch { }
+        return null;
+    }
+
+    // ---------- artwork & descriptions (Cinemeta: free, no API key; images via metahub) ----------
+
+    async Task FetchMetaAsync()
+    {
+        lock (gate) { if (metaRunning) return; metaRunning = true; }
+        try
+        {
+            var seen = new HashSet<string>();
+            foreach (var it in Items.Where(i => i.Kind != Kind.Video).ToList())
+            {
+                var k = it.MetaKey;
+                if (!seen.Add(k)) continue;
+                lock (gate) if (cache.Meta.TryGetValue(k, out var existing) && (existing is null || existing.Version >= MetaVersion)) continue;
+                try
+                {
+                    var m = await CinemetaAsync(it.Title, it.Year, it.Kind == Kind.Episode, Util.Md5(k)[..12]);
+                    lock (gate) cache.Meta[k] = m;
+                    SaveCache(); Rebuild(); Notify();
+                }
+                catch { /* network trouble: retry on the next scan */ }
+            }
+        }
+        finally { lock (gate) metaRunning = false; }
+    }
+
+    public static async Task<Meta?> CinemetaAsync(string title, int? year, bool series, string name)
+    {
+        var type = series ? "series" : "movie";
+        using var search = JsonDocument.Parse(await http.GetStringAsync($"https://v3-cinemeta.strem.io/catalog/{type}/top/search={Uri.EscapeDataString(title)}.json"));
+        var results = search.RootElement.TryGetProperty("metas", out var ms) ? ms.EnumerateArray().ToList() : [];
+        static string S(JsonElement e, string k) => e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
+        var pick = results.FirstOrDefault(r => year is not null && S(r, "releaseInfo").StartsWith(year.Value.ToString()));
+        if (pick.ValueKind != JsonValueKind.Object) pick = results.FirstOrDefault();
+        if (pick.ValueKind != JsonValueKind.Object) return null;
+        var imdb = S(pick, "imdb_id") is { Length: > 0 } i ? i : S(pick, "id");
+        if (imdb.Length == 0) return null;
+        using var detailDoc = JsonDocument.Parse(await http.GetStringAsync($"https://v3-cinemeta.strem.io/meta/{type}/{imdb}.json"));
+        var d = detailDoc.RootElement.TryGetProperty("meta", out var dm) ? dm : pick;
+        static List<string>? L(JsonElement e, string k) => e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Array
+            ? v.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToList() : null;
+        static int? Num(JsonElement e, string k) => e.TryGetProperty(k, out var v)
+            ? v.ValueKind == JsonValueKind.Number ? v.GetInt32() : int.TryParse(v.GetString(), out var n) ? n : null : null;
+        List<EpisodeMeta>? eps = null;
+        if (series && d.TryGetProperty("videos", out var videos))
+            eps = videos.EnumerateArray().Select(v =>
+            {
+                var s = Num(v, "season"); var e = Num(v, "episode") ?? Num(v, "number");
+                if (s is null or 0 || e is null) return null;
+                var ov = (S(v, "overview") is { Length: > 0 } o ? o : S(v, "description")).Trim();
+                return new EpisodeMeta(s.Value, e.Value, (S(v, "name") is { Length: > 0 } nm ? nm : S(v, "title")).Trim(), ov.Length > 0 ? ov : null, S(v, "thumbnail") is { Length: > 0 } th ? th : null);
+            }).Where(x => x is not null).Select(x => x!).ToList();
+        return new Meta
+        {
+            ImdbId = imdb, Name = S(d, "name"), Year = int.TryParse((S(d, "releaseInfo") is { Length: > 0 } ri ? ri : S(d, "year")).AsSpan(0, Math.Min(4, (S(d, "releaseInfo") is { Length: > 0 } ri2 ? ri2 : S(d, "year")).Length)), out var y) ? y : null,
+            Overview = S(d, "description") is { Length: > 0 } desc ? desc : null,
+            Rating = double.TryParse(S(d, "imdbRating"), System.Globalization.CultureInfo.InvariantCulture, out var rt) ? rt : null,
+            Genres = L(d, "genres") ?? L(d, "genre"), Cast = L(d, "cast"), Director = L(d, "director"), Episodes = eps, Version = MetaVersion,
+            Backdrop = await SaveImage($"https://images.metahub.space/background/large/{imdb}/img", $"{name}-b.jpg"),
+            Poster = await SaveImage($"https://images.metahub.space/poster/medium/{imdb}/img", $"{name}-p.jpg"),
+            Logo = await SaveImage($"https://images.metahub.space/logo/medium/{imdb}/img", $"{name}-l.png"),
+        };
+    }
+
+    static async Task<string?> SaveImage(string url, string file)
+    {
+        var dest = System.IO.Path.Combine(Paths.Art, file);
+        if (File.Exists(dest)) return file;
+        try { var d = await http.GetByteArrayAsync(url); if (d.Length > 1000) { await File.WriteAllBytesAsync(dest, d); return file; } } catch { }
+        return null;
+    }
+}

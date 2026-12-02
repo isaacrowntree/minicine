@@ -1,8 +1,12 @@
 # Reel
 
+Repo layout: `macos/` (Swift app, IINA), `core/` (C# library shared by Windows + Linux: scan, parse, track rules, Cinemeta, mpv IPC; `Reel.Cli` for checks), `windows/` (WPF), `linux/` (GTK4 + libadwaita via Gir.Core), `docker/` (build image; Windows/Linux are built in Docker, no GitHub Actions: no minutes left). Core mirrors the Swift logic: `reel-cli --dump-tracks DIR` must print the same picks as `macos/.build/release/Reel --dump-tracks DIR`.
+
+## macOS app
+
 Native macOS (SwiftUI, macOS 15+) poster-wall browser for local video folders. Default folder `~/Downloads`; add more in Settings (⌘,). Playback is handed to IINA via `iina-cli --mpv-fs=yes`, so 10-bit / HEVC / HDR / Dolby Vision / MKV just work. No paid player, no server.
 
-Build: `./build.sh install` → `~/Applications/Reel.app` (SPM release build, bundle assembled by the script, ad-hoc signed). A rebuild may re-trigger the macOS "access Downloads" prompt because the ad-hoc signature changes.
+Build: `macos/build.sh install` → `~/Applications/Reel.app` (SPM release build, bundle assembled by the script, ad-hoc signed). A rebuild may re-trigger the macOS "access Downloads" prompt because the ad-hoc signature changes.
 
 - `Sources/Reel/Library.swift`: scan (FileManager, skips packages like `.rtfd`) → ffprobe (cached by path+size+mtime) → filename parse → `Title`s (shows group their episodes). FSEvents rescans 3s after changes. Resume points refresh when the app becomes active.
 - `Models.swift`: `Parser` (movie / episode / clip). Clips with no year and under 40 min are "Other videos". Files still downloading (zero-filled headers) fail ffprobe and appear once complete.

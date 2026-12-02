@@ -1,3 +1,7 @@
 .build/
 build/
 .DS_Store
+bin/
+obj/
+dist/
+*.user
