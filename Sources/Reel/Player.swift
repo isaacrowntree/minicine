@@ -122,6 +122,15 @@ final class Player {
         }
     }
 
+    /// After Reel restarts, pick up a player it launched earlier (if it's still open).
+    func reattach() {
+        guard socket == nil, FileManager.default.fileExists(atPath: sockPath) else { return }
+        if !attach() { try? FileManager.default.removeItem(atPath: sockPath) }
+        else { socket?.send(["get_property", "path"]) { [weak self] r in
+            if let path = r["data"] as? String, let item = self?.lib?.item(atPath: path) { self?.current = item }
+        } }
+    }
+
     func togglePause() { socket?.send(["cycle", "pause"]) }
     func seek(by s: Double) { socket?.send(["seek", s, "relative"]) }
     func seek(to s: Double) { socket?.send(["seek", s, "absolute"]); position = s }

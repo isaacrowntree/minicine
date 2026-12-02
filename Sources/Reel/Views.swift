@@ -19,6 +19,7 @@ struct NavRow: Identifiable {
     let header: String?
     let titles: [Title]
     let strip: Bool
+    var clickPlays = false   // Continue watching: clicking the card resumes
 }
 
 // MARK: - Root
@@ -113,6 +114,7 @@ struct ContentView: View {
     private func buildRows() -> (hero: Title?, rows: [NavRow]) {
         let all = lib.titles
         var sections: [(String, [Title], Bool)] = []
+        let resumeRow = "Continue watching"
         var hero: Title?
         if !query.isEmpty {
             let q = query.lowercased()
@@ -131,7 +133,7 @@ struct ContentView: View {
             hero = cont.first ?? recent.first ?? all.first
             let fancy = features.filter { $0.item.fancy }
             sections = [
-                ("Continue watching", cont, true),
+                (resumeRow, cont, true),
                 ("Recently added", Array(recent.prefix(20)), true),
                 ("Shows", recent.filter { $0.type == .show }, true),
                 ("Movies", recent.filter { $0.type == .movie }, true),
@@ -142,7 +144,7 @@ struct ContentView: View {
         var rows: [NavRow] = []
         for (name, list, strip) in sections where !list.isEmpty {
             if strip {
-                rows.append(NavRow(id: rows.count, header: name, titles: list, strip: true))
+                rows.append(NavRow(id: rows.count, header: name, titles: list, strip: true, clickPlays: name == resumeRow))
             } else {
                 for (i, start) in stride(from: 0, to: list.count, by: cols).enumerated() {
                     rows.append(NavRow(id: rows.count, header: i == 0 ? name : nil,
@@ -163,7 +165,7 @@ struct ContentView: View {
                 ScrollView(.horizontal) {
                     HStack(spacing: gap) {
                         ForEach(Array(row.titles.enumerated()), id: \.element.id) { c, t in
-                            card(t, Cell(r: row.id, c: c), width: cardW)
+                            card(t, Cell(r: row.id, c: c), width: cardW, clickPlays: row.clickPlays)
                         }
                     }
                     .padding(.horizontal, pad)
@@ -183,14 +185,15 @@ struct ContentView: View {
         .padding(.bottom, row.strip ? 22 : 4)
     }
 
-    private func card(_ t: Title, _ cell: Cell, width: CGFloat) -> some View {
-        CardView(title: t, width: width, focused: focus == cell)
+    private func card(_ t: Title, _ cell: Cell, width: CGFloat, clickPlays: Bool = false) -> some View {
+        CardView(title: t, width: width, focused: focus == cell, play: { focus = cell; lib.play(t.item) })
             .focusable()
             .focusEffectDisabled()
             .focused($focus, equals: cell)
-            .onTapGesture { focus = cell; open(t) }
-            .onKeyPress(.return) { open(t); return .handled }
+            .onTapGesture { focus = cell; if clickPlays { lib.play(t.item) } else { open(t) } }
+            .onKeyPress(.return) { lib.play(t.item); return .handled }
             .onKeyPress(.space) { open(t); return .handled }
+            .onKeyPress("i") { open(t); return .handled }
             .contextMenu { TitleMenu(title: t, info: { open(t) }, trash: { trashing = t }) }
             .id(cell)
     }
@@ -278,7 +281,9 @@ struct CardView: View {
     let title: Title
     let width: CGFloat
     let focused: Bool
+    let play: () -> Void
     @State private var hover = false
+    @State private var hoverButton = false
 
     var body: some View {
         let it = title.item
@@ -297,6 +302,23 @@ struct CardView: View {
                 }
                 .overlay(alignment: .topTrailing) {
                     if allWatched { WatchedTick().padding(8) }
+                }
+                .overlay {
+                    if hover || focused {
+                        Image(systemName: "play.fill")
+                            .font(.system(size: width * 0.075, weight: .bold))
+                            .foregroundStyle(hoverButton ? Color.black : Color.white)
+                            .offset(x: width * 0.006)
+                            .frame(width: width * 0.2, height: width * 0.2)
+                            .background(hoverButton ? Color.accent : Color.black.opacity(0.55), in: Circle())
+                            .overlay(Circle().strokeBorder(Color.white.opacity(hoverButton ? 0 : 0.85), lineWidth: 2))
+                            .scaleEffect(hoverButton ? 1.08 : 1)
+                            .contentShape(Circle())
+                            .onHover { hoverButton = $0 }
+                            .onTapGesture(perform: play)
+                            .help(title.playLabel)
+                            .transition(.opacity.combined(with: .scale(scale: 0.85)))
+                    }
                 }
                 .overlay(alignment: .bottom) {
                     if it.inProgress { ProgressBar(value: it.progress) }
@@ -333,8 +355,14 @@ struct CardView: View {
         return title.displayYear.map(String.init) ?? ""
     }
     private var rightText: String {
-        if title.type == .show { return title.item.inProgress || title.played != nil ? title.item.epLabel : "" }
-        return formatDuration(title.item.probe.duration)
+        let it = title.item
+        let left = it.inProgress ? "\(formatDuration(it.probe.duration - it.resume)) left" : nil
+        if hover || focused {   // say what ▶ / Return will do
+            if title.type == .show { return it.inProgress ? "Resume \(it.epLabel) · \(left!)" : "Play \(it.epLabel)" }
+            return it.inProgress ? "Resume · \(left!)" : "Play · \(formatDuration(it.probe.duration))"
+        }
+        if title.type == .show { return it.inProgress || title.played != nil ? it.epLabel : "" }
+        return left ?? formatDuration(it.probe.duration)
     }
 }
 

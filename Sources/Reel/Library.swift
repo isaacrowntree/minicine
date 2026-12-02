@@ -121,6 +121,7 @@ final class Library {
         Task {
             await scan()
             startWatching()
+            player.reattach()
         }
     }
 
