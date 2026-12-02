@@ -19,6 +19,9 @@ Build: `macos/build.sh install` (XcodeGen → xcodebuild, which extracts the App
 - Data: `~/Library/Application Support/Reel/` (`library-cache.json`, `state.json`, `thumbs/`, `art/`).
 - Voice: `Intents.swift` (App Intents: play / continue / open / search / pause / next / stop, `TitleEntity`, Siri phrases) and `reel://` links (`Links.handle`). Both go through `Shared.library`.
 - Motion: `Motion.swift` (springs, tilt, reveal, stagger, glass, ambient colour, `Flight` zoom). Animations run once per item per session (`Shown`), so returning to the app never replays them. `REEL_DEMO=1 REEL_SLOWMO=4` plays a scripted tour for recordings; `--render-home` / `--render-detail` draw screens offscreen (`reelStatic`).
+- Folders: none are assumed. First launch shows `OnboardingView` (suggests Downloads/Movies, or any folders); Settings → Folders adds, changes, shows and removes them (`Library.addFolders/replaceFolder/removeFolder`). An install from before that question keeps Downloads. Windows/Linux: empty screen has "Choose Folders…".
+- Offline: metadata (ratings, descriptions, cast, episode names), backdrops, logos, posters, frame thumbnails and episode stills are all on disk; stills are prefetched for the episodes you have.
+- Motion check: `tools/record-zoom.sh` records the details zoom at 60 fps (ScreenCaptureKit, background window) and prints per-transition jumps and stalls. Run it after touching the zoom.
 - Right-click: play / from start / mark watched / Show in Finder / Move to Trash (whole release folder if it holds no other videos).
 - Keyboard: arrows move between cards, Return opens, `/` searches, Esc closes. ⌘R rescans.
 - Git history has the earlier Bun + web UI version (`server.ts`, `public/index.html`).

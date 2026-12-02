@@ -75,8 +75,8 @@ struct HeroView: View {
         .frame(height: height)
         .clipped()
         .onHover { hovering = $0 }
-        .task(id: titles.map(\.id)) {
-            guard titles.count > 1, !isStatic else { return }
+        .task(id: titles.map(\.id) + [paused ? "paused" : "live"]) {   // restarts (a full 8 s) after the details close
+            guard titles.count > 1, !isStatic, !paused else { return }
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(8))
                 if Task.isCancelled { return }

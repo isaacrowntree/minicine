@@ -59,6 +59,7 @@ struct ContentView: View {
     @State private var flight: Flight?
     @State private var zoomCell: Cell?
     @State private var detailHeroVisible = true
+    @State private var detailOpacity = 1.0
     @State private var scrollY: CGFloat = 0
     @State private var heroIndex = 0
     @State private var hoverFocus = false
@@ -129,20 +130,38 @@ struct ContentView: View {
             if let d = detail {
                 DetailView(title: lib.titles.first { $0.id == d.id } ?? d, close: closeDetail, trash: { trashing = $0 },
                            heroVisible: detailHeroVisible, onHeroFrame: heroLanded)
-                    .transition(.opacity)
+                    .opacity(detailOpacity)
             }
             // The zoom: a copy of the artwork flying between the card and the detail banner, above everything.
             if let f = flight {
+                let panel = Color.panel.mix(with: ImageStore.shared.ambient(f.title.item, f.title.meta), by: 0.09)
                 Artwork(item: f.title.item, meta: f.title.meta, reveal: false)
                     .frame(width: f.size.width, height: f.size.height)
+                    // Shading that morphs from the card's to the banner's, so neither end of the flight pops.
+                    .overlay { Rectangle().fill(LinearGradient(colors: [.black.opacity(0.7), .clear], startPoint: .bottom, endPoint: .center)).opacity(1 - f.shade) }
+                    .overlay {
+                        ZStack {
+                            LinearGradient(stops: [.init(color: panel, location: 0), .init(color: panel.opacity(0.6), location: 0.25),
+                                                   .init(color: .clear, location: 0.6)], startPoint: .bottom, endPoint: .top)
+                            LinearGradient(stops: [.init(color: panel.opacity(0.7), location: 0), .init(color: .clear, location: 0.55)],
+                                           startPoint: .leading, endPoint: .trailing)
+                        }
+                        .opacity(f.shade)
+                    }
                     .clipShape(UnevenRoundedRectangle(topLeadingRadius: f.topRadius, bottomLeadingRadius: f.bottomRadius,
                                                       bottomTrailingRadius: f.bottomRadius, topTrailingRadius: f.topRadius))
+                    .background {
+                        UnevenRoundedRectangle(topLeadingRadius: f.topRadius, bottomLeadingRadius: f.bottomRadius,
+                                               bottomTrailingRadius: f.bottomRadius, topTrailingRadius: f.topRadius)
+                            .fill(.black).shadow(color: .black.opacity(0.45), radius: 24, y: 12)
+                    }
                     .scaleEffect(f.scale)
-                    .shadow(color: .black.opacity(0.5), radius: 30, y: 14)
+                    .opacity(f.opacity)
                     .position(f.center)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .allowsHitTesting(false)
             }
+            if !lib.onboarded && !isStatic { OnboardingView().transition(.opacity) }
             VStack(spacing: 12) {
                 Spacer()
                 if let t = lib.toast { Toast(text: t, item: lib.toastItem).transition(.move(edge: .bottom).combined(with: .opacity)) }
@@ -161,6 +180,7 @@ struct ContentView: View {
             }
         }
         .animation(Motion.spring, value: lib.toast)
+        .animation(Motion.spring, value: lib.onboarded)
         .animation(Motion.spring, value: lib.player.isActive)
         .confirmationDialog("Move “\(trashing?.displayTitle ?? "")” to the Trash?", isPresented: Binding(get: { trashing != nil }, set: { if !$0 { trashing = nil } }), presenting: trashing) { t in
             Button("Move to Trash", role: .destructive) {
@@ -291,10 +311,22 @@ struct ContentView: View {
     }
 
     private var emptyState: some View {
-        Text(lib.loaded ? (query.isEmpty ? "No videos found in \(lib.roots.map { $0.path.replacingOccurrences(of: Paths.home.path, with: "~") }.joined(separator: ", "))." : "Nothing matches “\(query)”.") : "Scanning your folders…")
-            .foregroundStyle(Color.dim)
-            .frame(maxWidth: .infinity)
-            .padding(.top, size.height * 0.3)
+        VStack(spacing: 18) {
+            if lib.roots.isEmpty {
+                Text("Reel isn’t watching any folders yet.").font(.system(size: 17, weight: .semibold))
+                Text("Choose the folders where your films and shows are.").foregroundStyle(Color.dim)
+                Pill(label: "Choose Folders…", icon: "folder.badge.plus", primary: true) { lib.addFolders(FolderPanel.pick()) }
+                    .padding(.top, 4)
+            } else {
+                Text(lib.loaded ? (query.isEmpty ? "No videos found in \(lib.roots.map { $0.path.replacingOccurrences(of: Paths.home.path, with: "~") }.joined(separator: ", "))." : "Nothing matches “\(query)”.") : "Scanning your folders…")
+                    .foregroundStyle(Color.dim)
+                if lib.loaded && query.isEmpty {
+                    Pill(label: "Add Folders…", icon: "folder.badge.plus") { lib.addFolders(FolderPanel.pick()) }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, size.height * 0.28)
     }
 
     // MARK: Top bar
@@ -410,38 +442,47 @@ struct ContentView: View {
             zoomCell = nil
             detailHeroVisible = true
         }
-        withAnimation(Motion.fade(0.22)) { detail = t }
+        withoutAnimation { detailOpacity = 0; detail = t }
+        withAnimation(Motion.fade(0.22)) { detailOpacity = 1 }
     }
 
     /// The panel has laid out: fly the artwork to where its banner is, then hand over to the real banner.
     private func heroLanded(_ target: CGRect) {
         frames.detailHero = target
         guard let f = flight, !f.launched, let cell = zoomCell, let card = frames.cards[cell] else { return }
+        Demo.log("open cell=\(cell) card=\(card) banner=\(target) size=\(size)")
         // Swap to banner size scaled down onto the card (no visible change), then scale up into place.
         withoutAnimation { flight = .shrunk(f.title, banner: target, card: card) }
-        withAnimation(Motion.zoom, completionCriteria: .logicallyComplete) {
+        withAnimation(Motion.flight) {
             flight = .onBanner(f.title, target)
         } completion: {
+            // Identical to the banner underneath now: reveal it and fade the copy away, so the logo and
+            // buttons come through instead of popping in.
             detailHeroVisible = true
-            flight = nil
+            withAnimation(Motion.fade(0.22)) { flight?.opacity = 0 } completion: { flight = nil }
         }
     }
 
     private func closeDetail() {
-        let f = lastFocus
+        Demo.log("close cell=\(String(describing: zoomCell)) card=\(zoomCell.flatMap { frames.cards[$0] }.map { "\($0)" } ?? "nil") banner=\(frames.detailHero.map { "\($0)" } ?? "nil") size=\(size)")
+        let f = lastFocus ?? zoomCell
         if let cell = zoomCell, let d = detail, let from = frames.detailHero, let to = frames.cards[cell], !reduceMotion {
-            withoutAnimation { flight = .onBanner(d, from) }
-            detailHeroVisible = false
-            withAnimation(Motion.fade(0.2)) { detail = nil }
-            withAnimation(Motion.zoom, completionCriteria: .logicallyComplete) {
+            // Start with a copy that looks exactly like the banner, fading the panel out around it.
+            var start = Flight.onBanner(d, from)
+            start.opacity = 0
+            withoutAnimation { flight = start }
+            // Cross-fade: the copy fades in while the real banner (artwork, logo, buttons) fades out.
+            withAnimation(Motion.fade(0.12)) { flight?.opacity = 1; detailHeroVisible = false }
+            withAnimation(Motion.fade(0.26)) { detailOpacity = 0 } completion: { detail = nil }
+            withAnimation(Motion.flight) {
                 flight = .shrunk(d, banner: from, card: to)
             } completion: {
-                flight = nil
+                // Landed on the card: show the real card (title, badges) and fade the copy out over it.
                 zoomCell = nil
+                withAnimation(Motion.fade(0.16)) { flight?.opacity = 0 } completion: { flight = nil }
             }
         } else {
-            withAnimation(Motion.fade(0.2)) { detail = nil }
-            zoomCell = nil
+            withAnimation(Motion.fade(0.22)) { detailOpacity = 0 } completion: { detail = nil; zoomCell = nil }
         }
         DispatchQueue.main.async { focus = f ?? Cell(r: 0, c: 0) }
     }
@@ -668,18 +709,22 @@ struct DetailView: View {
     private var overlay: some View {
         GeometryReader { geo in
             let w = min(1020, geo.size.width - 60)
-            ZStack {
+            // Anchored to the top (not centred), so the banner never moves when the content's height is measured.
+            ZStack(alignment: .top) {
                 Color.black.opacity(0.75).onTapGesture(perform: close)
-                // Soft glow of the artwork's colour behind the panel.
-                Ellipse().fill(ambient).frame(width: w * 1.05, height: geo.size.height * 0.8)
-                    .blur(radius: 120).opacity(0.38).allowsHitTesting(false)
+                // Soft glow of the artwork's colour behind the panel (a gradient: cheap to redraw while fading).
+                RadialGradient(colors: [ambient.opacity(0.4), ambient.opacity(0.12), .clear], center: .center,
+                               startRadius: 0, endRadius: max(w, geo.size.height) * 0.62)
+                    .frame(width: w * 1.6, height: geo.size.height * 1.2)
+                    .offset(y: -geo.size.height * 0.1)
+                    .allowsHitTesting(false)
                 ScrollView {
                     content(width: w)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
                 }
                 .scrollIndicators(.hidden)
                 .scrollBounceBehavior(.basedOnSize)
-                .frame(width: w, height: min(contentHeight, geo.size.height - 70))
+                .frame(width: w, height: min(contentHeight, geo.size.height - 56))
                 .background(panelColor)
                 .clipShape(RoundedRectangle(cornerRadius: 16))
                 .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.white.opacity(0.08)))
@@ -689,7 +734,8 @@ struct DetailView: View {
                         .contentShape(Circle()).onTapGesture(perform: close).padding(14)
                         .help("Close (Esc)")
                 }
-                .shadow(color: .black.opacity(0.8), radius: 50, y: 20)
+                .background(RoundedRectangle(cornerRadius: 16).fill(.black).shadow(color: .black.opacity(0.75), radius: 40, y: 18))
+                .padding(.top, 36)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -743,7 +789,6 @@ struct DetailView: View {
         ZStack(alignment: .bottomLeading) {
             Artwork(item: it, meta: title.meta).frame(height: height).frame(maxWidth: .infinity).clipped()
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("root")) } action: { onHeroFrame($0) }
-                .opacity(heroVisible ? 1 : 0)
             LinearGradient(stops: [.init(color: panelColor, location: 0), .init(color: panelColor.opacity(0.6), location: 0.25),
                                    .init(color: .clear, location: 0.6)], startPoint: .bottom, endPoint: .top)
                 .opacity(shown ? 1 : 0)
@@ -782,6 +827,8 @@ struct DetailView: View {
             .offset(y: shown || reduceMotion ? 0 : 14)
         }
         .frame(height: height)
+        // Hidden (all of it: artwork, logo, buttons) while the zoom's copy stands in for it.
+        .opacity(heroVisible ? 1 : 0)
     }
 
     private func episodeHeadline(_ it: Item) -> String {

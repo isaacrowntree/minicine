@@ -47,6 +47,15 @@ enum DetailRenderer {
         write(view, to: URL(fileURLWithPath: args[i + 1]))
     }
 
+    /// `Reel --render-onboarding <out.png>`: the first-launch screen.
+    static func renderOnboardingIfAsked() {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--render-onboarding"), i + 1 < args.count else { return }
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        let view = OnboardingView().environment(Library()).environment(\.reelStatic, true).frame(width: 1400, height: 900)
+        write(view, to: URL(fileURLWithPath: args[i + 1]))
+    }
+
     static func preload(_ titles: [Title]) {
         let store = ImageStore.shared
         for t in titles {
@@ -109,12 +118,24 @@ enum DetailRenderer {
 /// REEL_DEMO=1: plays a scripted tour of the UI's motion (for recordings). Never touches the real mouse or keyboard.
 enum Demo {
     static let note = Notification.Name("reel.demo")
+    /// Demo-mode trace (REEL_DEMO_LOG=path), for checking geometry against recordings.
+    static func log(_ s: String) {
+        guard let p = ProcessInfo.processInfo.environment["REEL_DEMO_LOG"] else { return }
+        let line = "\(String(format: "%.3f", ProcessInfo.processInfo.systemUptime)) \(s)\n"
+        if let h = FileHandle(forWritingAtPath: p) { h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close() }
+        else { try? line.write(toFile: p, atomically: true, encoding: .utf8) }
+    }
     enum Step { case focus(Int, Int), pointer(CGPoint?), open(Int, Int), close, tab(Tab), hero(Int), markWatched(Int, Int) }
 
     @MainActor static func startIfAsked() {
-        guard ProcessInfo.processInfo.environment["REEL_DEMO"] == "1" else { return }
+        let mode = ProcessInfo.processInfo.environment["REEL_DEMO"]
+        guard mode == "1" || mode == "zoom" else { return }
         let k = Motion.slow
-        let steps: [(Double, Step)] = [
+        // REEL_DEMO=zoom: only open and close details, on three different cards, for frame-by-frame checks.
+        let zoom: [(Double, Step)] = [
+            (5, .open(1, 1)), (2.5 * k, .close), (2.5 * k, .open(1, 2)), (2.5 * k, .close), (2.5 * k, .open(0, 1)), (2.5 * k, .close),
+        ]
+        let steps: [(Double, Step)] = mode == "zoom" ? zoom : [
             (4, .focus(1, 1)), (1.2, .pointer(CGPoint(x: 0.15, y: 0.2))), (0.9, .pointer(CGPoint(x: 0.85, y: 0.3))),
             (0.9, .pointer(CGPoint(x: 0.7, y: 0.85))), (0.9, .pointer(nil)), (0.6, .open(1, 1)), (2.2 * k, .close),
             (1.6 * k, .hero(1)), (1.4 * k, .hero(2)), (1.4 * k, .tab(.movie)), (1.2 * k, .tab(.show)), (1.2 * k, .tab(.home)),

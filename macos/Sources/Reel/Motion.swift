@@ -10,6 +10,8 @@ enum Motion {
     static let snappy = Animation.spring(response: 0.26 * slow, dampingFraction: 0.74)
     static let zoom = Animation.spring(response: 0.5 * slow, dampingFraction: 0.86)
     static let gentle = Animation.easeInOut(duration: 0.9 * slow)
+    /// The zoom's flight: a smooth, bounce-free curve that ends exactly when it says, so the hand-over is on time.
+    static let flight = Animation.smooth(duration: 0.46 * slow, extraBounce: 0)
     static func fade(_ d: Double) -> Animation { .easeOut(duration: d * slow) }
 
     /// A light tap on Force Touch trackpads.
@@ -242,6 +244,9 @@ struct Flight: Equatable {
     var topRadius: CGFloat    // in drawn (unscaled) points
     var bottomRadius: CGFloat
     var launched = false
+    /// 0 = looks like the card (its bottom shading), 1 = looks like the detail banner (its gradients).
+    var shade: Double = 0
+    var opacity: Double = 1
 
     /// Sitting exactly on a card.
     static func onCard(_ t: Title, _ card: CGRect) -> Flight {
@@ -251,16 +256,17 @@ struct Flight: Equatable {
     static func shrunk(_ t: Title, banner: CGRect, card: CGRect) -> Flight {
         let s = card.width / max(1, banner.width)
         return Flight(title: t, size: banner.size, scale: s, center: CGPoint(x: card.midX, y: card.midY),
-                      topRadius: 8 / s, bottomRadius: 8 / s, launched: true)
+                      topRadius: 8 / s, bottomRadius: 8 / s, launched: true, shade: 0)
     }
     /// Exactly over the detail panel's banner (rounded top like the panel, square bottom).
     static func onBanner(_ t: Title, _ banner: CGRect) -> Flight {
-        Flight(title: t, size: banner.size, center: CGPoint(x: banner.midX, y: banner.midY), topRadius: 16, bottomRadius: 0, launched: true)
+        Flight(title: t, size: banner.size, center: CGPoint(x: banner.midX, y: banner.midY), topRadius: 16, bottomRadius: 0, launched: true, shade: 1)
     }
 
     static func == (a: Flight, b: Flight) -> Bool {
         a.title.id == b.title.id && a.size == b.size && a.scale == b.scale && a.center == b.center
             && a.topRadius == b.topRadius && a.bottomRadius == b.bottomRadius && a.launched == b.launched
+            && a.shade == b.shade && a.opacity == b.opacity
     }
 }
 

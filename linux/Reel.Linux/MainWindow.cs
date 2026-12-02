@@ -406,11 +406,22 @@ sealed class MainWindow
         if (p.Rows.Count == 0)
         {
             var roots = string.Join(", ", Lib.Roots.Select(r => r.Replace(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "~")));
-            var msg = !Lib.Loaded ? "Scanning your folders…" : p.Name == "search" ? $"Nothing matches “{query}”." : p.Name == "home" ? $"No videos found in {roots}." : "Nothing here yet.";
+            var noFolders = Lib.Loaded && Lib.Roots.Count == 0 && p.Name != "search";
+            var msg = !Lib.Loaded ? "Scanning your folders…" : p.Name == "search" ? $"Nothing matches “{query}”."
+                : noFolders ? "Reel isn’t watching any folders yet. Choose the folders where your films and shows are."
+                : p.Name == "home" ? $"No videos found in {roots}." : "Nothing here yet.";
             var empty = Ui.Label(msg, "empty", 0.5f);
             empty.SetMarginTop((int)(h * 0.3));
             empty.SetHalign(Gtk.Align.Center);
             p.Box.Append(empty);
+            if (noFolders)
+            {
+                var choose = Gtk.Button.NewWithLabel("Choose Folders…");
+                choose.AddCssClass("pill"); choose.AddCssClass("suggested-action");
+                choose.SetHalign(Gtk.Align.Center); choose.SetMarginTop(18);
+                choose.OnClicked += (_, _) => Preferences.Show(Win, Lib);
+                p.Box.Append(choose);
+            }
         }
         else if (hero is not null)
         {

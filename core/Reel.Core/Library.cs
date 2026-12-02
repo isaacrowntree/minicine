@@ -53,7 +53,7 @@ public sealed class Library
     public Library()
     {
         Settings = Load<Settings>(Paths.Settings) ?? new Settings();
-        if (Settings.Roots.Count == 0) Settings.Roots = [Paths.DefaultDownloads()];
+        // Folders are the user's choice (Settings / the empty screen); none are assumed.
         var env = Environment.GetEnvironmentVariable("REEL_DIRS");
         if (env is { Length: > 0 }) envRoots = env.Split(Path.PathSeparator).ToList();   // this run only, never saved
         cache = Load<CacheFile>(Paths.Cache) ?? new();
@@ -528,11 +528,23 @@ public sealed class Library
                     var m = await CinemetaAsync(it.Title, it.Year, it.Kind == Kind.Episode, Util.Md5(k)[..12]);
                     lock (gate) cache.Meta[k] = m;
                     SaveCache(); Rebuild(); Notify();
+                    await PrefetchStillsAsync(it, m);
                 }
                 catch { /* network trouble: retry on the next scan */ }
             }
+            // Shows looked up earlier: make sure their episode stills are on disk too (offline-ready).
+            foreach (var t in Titles.Where(t => t.Type == TitleType.Show).ToList()) await PrefetchStillsAsync(t.Item, t.Meta);
         }
         finally { lock (gate) metaRunning = false; }
+    }
+
+    /// Downloads the stills for the episodes you have, so a show's page works offline even if never opened.
+    async Task PrefetchStillsAsync(Item it, Meta? m)
+    {
+        if (it.ShowKey is not { } key || m?.Episodes is null) return;
+        var have = Items.Where(i => i.ShowKey == key).Select(i => (i.Season ?? 1, i.Episode ?? 0)).ToHashSet();
+        foreach (var e in m.Episodes.Where(e => have.Contains((e.Season, e.Episode)) && e.Still is not null))
+            await StillAsync(e.Still!);
     }
 
     public static async Task<Meta?> CinemetaAsync(string title, int? year, bool series, string name)

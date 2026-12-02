@@ -9,6 +9,7 @@ struct ReelApp: App {
         Diagnostics.dumpTracksIfAsked()
         DetailRenderer.runIfAsked()
         DetailRenderer.renderHomeIfAsked()
+        DetailRenderer.renderOnboardingIfAsked()
         Demo.startIfAsked()
     }
 
@@ -28,6 +29,7 @@ struct ReelApp: App {
                 Button("About Reel") { About.show() }
             }
             CommandGroup(after: .newItem) {
+                Button("Add Folders…") { lib.addFolders(FolderPanel.pick()) }.keyboardShortcut("o", modifiers: [.command, .shift])
                 Button("Rescan Library") { Task { await lib.scan() } }.keyboardShortcut("r")
             }
         }
@@ -44,21 +46,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 struct SettingsView: View {
     @Environment(Library.self) private var lib
-    @State private var selection: URL?
     @AppStorage("autoplayNext") private var autoplayNext = true
 
     var body: some View {
         Form {
-            Section("Folders Reel watches") {
-                List(lib.roots, id: \.self, selection: $selection) { url in
-                    Label(url.path.replacingOccurrences(of: Paths.home.path, with: "~"), systemImage: "folder")
+            Section {
+                if lib.roots.isEmpty {
+                    Text("No folders yet. Add the folders where your films and shows are.").foregroundStyle(.secondary)
                 }
-                .frame(minHeight: 120)
-                HStack {
-                    Button("Add Folder…") { addFolder() }
-                    Button("Remove") { if let s = selection { lib.roots.removeAll { $0 == s }; selection = nil } }
-                        .disabled(selection == nil || lib.roots.count <= 1)
-                }
+                ForEach(lib.roots, id: \.self) { url in FolderRow(url: url) }
+                Button("Add Folders…", systemImage: "plus") { lib.addFolders(FolderPanel.pick()) }
+            } header: {
+                Text("Folders Reel watches")
+            } footer: {
+                Text("Reel looks inside subfolders too. Removing a folder from Reel doesn't delete anything.")
             }
             Section("Playback") {
                 Toggle("Play the next episode automatically", isOn: $autoplayNext)
@@ -75,17 +76,48 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 520, height: 500)
+        .frame(width: 560, height: 580)
     }
+}
 
-    private func addFolder() {
+/// One watched folder: name, path, how many videos it holds, and change / show / remove.
+struct FolderRow: View {
+    let url: URL
+    @Environment(Library.self) private var lib
+    var body: some View {
+        let exists = FileManager.default.fileExists(atPath: url.path)
+        HStack(spacing: 10) {
+            Image(systemName: exists ? "folder.fill" : "exclamationmark.triangle.fill")
+                .foregroundStyle(exists ? Color.accent : Color.yellow)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(url.lastPathComponent).fontWeight(.medium)
+                Text(url.path.replacingOccurrences(of: Paths.home.path, with: "~")).font(.caption).foregroundStyle(.secondary)
+                    .lineLimit(1).truncationMode(.middle)
+            }
+            Spacer()
+            Text(exists ? "\(lib.videoCount(in: url)) videos" : "Not found").font(.caption).foregroundStyle(.secondary)
+            Menu {
+                Button("Change…") { if let new = FolderPanel.pick(multiple: false).first { lib.replaceFolder(url, with: new) } }
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }.disabled(!exists)
+                Divider()
+                Button("Remove from Reel", role: .destructive) { lib.removeFolder(url) }
+            } label: { Image(systemName: "ellipsis.circle") }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("More")
+            Button { lib.removeFolder(url) } label: { Image(systemName: "minus.circle.fill").foregroundStyle(.secondary) }
+                .buttonStyle(.borderless).help("Remove from Reel")
+        }
+    }
+}
+
+@MainActor enum FolderPanel {
+    static func pick(multiple: Bool = true) -> [URL] {
         let p = NSOpenPanel()
         p.canChooseDirectories = true
         p.canChooseFiles = false
-        p.allowsMultipleSelection = true
-        if p.runModal() == .OK {
-            for u in p.urls where !lib.roots.contains(u) { lib.roots.append(u) }
-        }
+        p.allowsMultipleSelection = multiple
+        p.prompt = "Choose"
+        p.message = multiple ? "Choose the folders where your videos are. Reel looks inside subfolders too." : "Choose a folder"
+        return p.runModal() == .OK ? p.urls : []
     }
 }
 

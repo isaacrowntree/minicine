@@ -159,12 +159,16 @@ public partial class MainWindow : Window
             EmptyText.Text = !Lib.Loaded ? "Scanning your folders…"
                 : Tools.Find("ffprobe") is null ? "Reel needs ffprobe to read your videos. Install FFmpeg (winget install Gyan.FFmpeg), then restart Reel."
                 : query.Length > 0 ? $"Nothing matches “{query}”."
+                : Lib.Roots.Count == 0 ? "Reel isn’t watching any folders yet. Choose the folders where your films and shows are."
                 : tab == Tab.Home ? $"No videos found in {string.Join(", ", Lib.Roots)}. Add folders in Settings (Ctrl+,)."
                 : "Nothing here yet.";
             EmptyText.Margin = new Thickness(pad, Math.Max(120, viewH * 0.3), pad, 0);
             EmptyText.Visibility = Visibility.Visible;
+            var choose = Lib.Loaded && query.Length == 0 && Lib.Roots.Count == 0;
+            if (choose && EmptyAction.Content is null) EmptyAction.Content = Ui.Button("Choose Folders…", "PillPrimary", OpenSettings);
+            EmptyAction.Visibility = choose ? Visibility.Visible : Visibility.Collapsed;
         }
-        else EmptyText.Visibility = Visibility.Collapsed;
+        else { EmptyText.Visibility = Visibility.Collapsed; EmptyAction.Visibility = Visibility.Collapsed; }
 
         ScanningText.Visibility = Lib.Scanning ? Visibility.Visible : Visibility.Collapsed;
         foreach (var (t, b) in tabButtons) b.Tag = t == tab && query.Length == 0 ? "on" : null;

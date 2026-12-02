@@ -71,6 +71,8 @@ final class Library {
     private(set) var titles: [Title] = []
     private(set) var scanning = false
     private(set) var loaded = false
+    /// False until the user has answered "where do your videos live?" (or skipped it).
+    private(set) var onboarded = false
     var toast: String?
     var toastItem: Item?
     var roots: [URL] {
@@ -107,8 +109,19 @@ final class Library {
     init() {
         // REEL_DIRS=a:b overrides the saved folders for this run only (used for testing).
         let env = ProcessInfo.processInfo.environment["REEL_DIRS"]?.split(separator: ":").map(String.init)
-        let saved = env ?? UserDefaults.standard.stringArray(forKey: "roots") ?? [Paths.home.appending(path: "Downloads").path]
-        roots = saved.map { URL(fileURLWithPath: $0) }
+        // Folders are the user's choice: asked on first launch, never assumed. (An install from before that
+        // question existed keeps Downloads, which it was already using.)
+        if let saved = env ?? UserDefaults.standard.stringArray(forKey: "roots") {
+            roots = saved.map { URL(fileURLWithPath: $0) }
+            onboarded = true
+        } else if FileManager.default.fileExists(atPath: Paths.state.path) {
+            roots = [Paths.home.appending(path: "Downloads")]
+            onboarded = true
+            UserDefaults.standard.set(roots.map(\.path), forKey: "roots")
+        } else {
+            roots = []
+            onboarded = false
+        }
         let fm = FileManager.default
         try? fm.createDirectory(at: Paths.thumbs, withIntermediateDirectories: true)
         try? fm.createDirectory(at: Paths.art, withIntermediateDirectories: true)
@@ -129,6 +142,36 @@ final class Library {
     }
 
     static func id(for path: String) -> String { String(md5(path).prefix(16)) }
+
+    // MARK: Watched folders
+
+    func finishOnboarding(with folders: [URL]) {
+        onboarded = true
+        roots = Library.unique(folders)
+    }
+
+    func addFolders(_ urls: [URL]) {
+        let new = Library.unique(urls).filter { u in !roots.contains { $0.standardizedFileURL == u } }
+        if !new.isEmpty { roots += new }
+    }
+
+    func removeFolder(_ url: URL) { roots.removeAll { $0 == url } }
+
+    func replaceFolder(_ old: URL, with new: URL) {
+        guard let i = roots.firstIndex(of: old), !roots.contains(new.standardizedFileURL) else { return }
+        roots[i] = new.standardizedFileURL
+    }
+
+    /// Videos Reel found in a folder (including subfolders).
+    func videoCount(in folder: URL) -> Int {
+        let p = folder.standardizedFileURL.path + "/"
+        return items.filter { $0.url.standardizedFileURL.path.hasPrefix(p) }.count
+    }
+
+    private static func unique(_ urls: [URL]) -> [URL] {
+        var seen = Set<String>()
+        return urls.map(\.standardizedFileURL).filter { seen.insert($0.path).inserted }
+    }
 
     // MARK: Scanning
 
@@ -476,10 +519,13 @@ final class Library {
                 cache.meta.updateValue(m, forKey: k)
                 saveCache()
                 rebuild()
+                await prefetchStills(for: it, meta: m)
             } catch {
                 // Network trouble: leave uncached so the next scan retries.
             }
         }
+        // Shows looked up earlier: make sure their episode stills are on disk too (offline-ready).
+        for t in titles where t.type == .show { await prefetchStills(for: t.item, meta: t.meta) }
     }
 
     nonisolated static let metaVersion = 5
@@ -547,6 +593,25 @@ final class Library {
             }
         }
         return out.replacingOccurrences(of: "&amp;", with: "&")
+    }
+
+    /// Downloads the stills for the episodes you actually have, so a show's page works offline (on a plane)
+    /// even if it's never been opened.
+    func prefetchStills(for it: Item, meta: Meta?) async {
+        guard it.kind == .episode, let meta, let key = it.showKey else { return }
+        let have = Set(items.filter { $0.showKey == key }.map { "\($0.season ?? 1)x\($0.episode ?? 0)" })
+        let urls = (meta.episodes ?? []).filter { have.contains("\($0.season)x\($0.episode)") }.compactMap { $0.still.flatMap(URL.init(string:)) }
+        await Library.prefetchStills(urls)
+    }
+
+    nonisolated static func prefetchStills(_ urls: [URL]) async {
+        for u in urls {
+            let file = await MainActor.run { ImageStore.cacheFile(for: u) }
+            if FileManager.default.fileExists(atPath: file.path) { continue }
+            if let (d, r) = try? await URLSession.shared.data(from: u), (r as? HTTPURLResponse)?.statusCode == 200, d.count > 1000 {
+                try? d.write(to: file)
+            }
+        }
     }
 
     nonisolated static func json(_ url: String) async throws -> [String: Any] {

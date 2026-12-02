@@ -4,7 +4,7 @@
 [![docs and downloads](https://img.shields.io/badge/docs-downloads-E8B44C.svg)](https://isaacrowntree.com/reel/)
 [![release](https://img.shields.io/github/v/release/isaacrowntree/reel)](https://github.com/isaacrowntree/reel/releases/latest)
 
-**A poster-wall browser for the videos already on your computer, for macOS, Windows and Linux.** Point it at your Downloads folder and your films and shows look the way a streaming service shows them: backdrops, title logos, descriptions, episode lists, progress bars and a Continue watching row. Press Play and the file opens in a real video player (IINA on the Mac, mpv elsewhere), so 10-bit, HEVC, HDR, Dolby Vision and MKV files just play. **MIT licensed.**
+**A poster-wall browser for the videos already on your computer, for macOS, Windows and Linux.** Choose the folders where your videos live (it asks on first launch) and your films and shows look the way a streaming service shows them: backdrops, title logos, descriptions, episode lists, progress bars and a Continue watching row. Press Play and the file opens in a real video player (IINA on the Mac, mpv elsewhere), so 10-bit, HEVC, HDR, Dolby Vision and MKV files just play. **MIT licensed.**
 
 ### ▶ [Docs and downloads](https://isaacrowntree.com/reel/)
 
