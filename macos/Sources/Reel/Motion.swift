@@ -217,10 +217,42 @@ final class FrameStore {
     var detailHero: CGRect?
 }
 
+/// The zoom transition's flying artwork. It's always drawn at one fixed size and only *scaled and moved*,
+/// so the picture keeps its crop all the way (cards and the detail banner are both 16:9).
 struct Flight: Equatable {
     var title: Title
-    var rect: CGRect
-    var radius: CGFloat
+    var size: CGSize          // drawn size, before scaling
+    var scale: CGFloat = 1
+    var center: CGPoint
+    var topRadius: CGFloat    // in drawn (unscaled) points
+    var bottomRadius: CGFloat
     var launched = false
-    static func == (a: Flight, b: Flight) -> Bool { a.title.id == b.title.id && a.rect == b.rect && a.radius == b.radius && a.launched == b.launched }
+
+    /// Sitting exactly on a card.
+    static func onCard(_ t: Title, _ card: CGRect) -> Flight {
+        Flight(title: t, size: card.size, center: CGPoint(x: card.midX, y: card.midY), topRadius: 8, bottomRadius: 8)
+    }
+    /// Drawn at banner size but scaled down onto a card (looks identical to `onCard`).
+    static func shrunk(_ t: Title, banner: CGRect, card: CGRect) -> Flight {
+        let s = card.width / max(1, banner.width)
+        return Flight(title: t, size: banner.size, scale: s, center: CGPoint(x: card.midX, y: card.midY),
+                      topRadius: 8 / s, bottomRadius: 8 / s, launched: true)
+    }
+    /// Exactly over the detail panel's banner (rounded top like the panel, square bottom).
+    static func onBanner(_ t: Title, _ banner: CGRect) -> Flight {
+        Flight(title: t, size: banner.size, center: CGPoint(x: banner.midX, y: banner.midY), topRadius: 16, bottomRadius: 0, launched: true)
+    }
+
+    static func == (a: Flight, b: Flight) -> Bool {
+        a.title.id == b.title.id && a.size == b.size && a.scale == b.scale && a.center == b.center
+            && a.topRadius == b.topRadius && a.bottomRadius == b.bottomRadius && a.launched == b.launched
+    }
+}
+
+extension View {
+    func withoutAnimation(_ change: () -> Void) {
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t, change)
+    }
 }

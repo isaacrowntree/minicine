@@ -63,7 +63,7 @@ public class MatchTests
     [Fact] public void YearPicksTheRightRemake() => Assert.Equal(1, Library.ChooseMatch([("Nosferatu", 2024), ("Nosferatu", 1922)], "Nosferatu", 1922, false));
     [Fact] public void FilmWithoutYearNeedsTheName() => Assert.Null(Library.ChooseMatch([("Big Buck Massacre", 2026)], "Big Buck Bunny", null, false));
     [Fact] public void FilmWithoutYearMatchingName() => Assert.Equal(0, Library.ChooseMatch([("Charade", 1963)], "Charade", null, false));
-    [Fact] public void ShowsTrustAlternateTitles() => Assert.Equal(0, Library.ChooseMatch([("My Dress-Up Darling", 2022)], "Sono Bisque Doll wa Koi wo Suru", null, true));
+    [Fact] public void ShowsTrustAlternateTitles() => Assert.Equal(0, Library.ChooseMatch([("Attack on Titan", 2013)], "Shingeki no Kyojin", null, true));
 }
 
 public class TextTests

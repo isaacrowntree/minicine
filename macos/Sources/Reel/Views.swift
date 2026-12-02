@@ -132,10 +132,12 @@ struct ContentView: View {
             // The zoom: a copy of the artwork flying between the card and the detail banner, above everything.
             if let f = flight {
                 Artwork(item: f.title.item, meta: f.title.meta, reveal: false)
-                    .frame(width: f.rect.width, height: f.rect.height)
-                    .clipShape(RoundedRectangle(cornerRadius: f.radius))
+                    .frame(width: f.size.width, height: f.size.height)
+                    .clipShape(UnevenRoundedRectangle(topLeadingRadius: f.topRadius, bottomLeadingRadius: f.bottomRadius,
+                                                      bottomTrailingRadius: f.bottomRadius, topTrailingRadius: f.topRadius))
+                    .scaleEffect(f.scale)
                     .shadow(color: .black.opacity(0.5), radius: 30, y: 14)
-                    .position(x: f.rect.midX, y: f.rect.midY)
+                    .position(f.center)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .allowsHitTesting(false)
             }
@@ -377,7 +379,7 @@ struct ContentView: View {
         if let cell, let r = frames.cards[cell], !reduceMotion {
             zoomCell = cell
             detailHeroVisible = false
-            flight = Flight(title: t, rect: r, radius: 8)
+            flight = .onCard(t, r)
         } else {
             zoomCell = nil
             detailHeroVisible = true
@@ -388,12 +390,11 @@ struct ContentView: View {
     /// The panel has laid out: fly the artwork to where its banner is, then hand over to the real banner.
     private func heroLanded(_ target: CGRect) {
         frames.detailHero = target
-        guard var f = flight, !f.launched else { return }
-        f.launched = true
-        flight = f
+        guard let f = flight, !f.launched, let cell = zoomCell, let card = frames.cards[cell] else { return }
+        // Swap to banner size scaled down onto the card (no visible change), then scale up into place.
+        withoutAnimation { flight = .shrunk(f.title, banner: target, card: card) }
         withAnimation(Motion.zoom, completionCriteria: .logicallyComplete) {
-            flight?.rect = target
-            flight?.radius = 0
+            flight = .onBanner(f.title, target)
         } completion: {
             detailHeroVisible = true
             flight = nil
@@ -403,12 +404,11 @@ struct ContentView: View {
     private func closeDetail() {
         let f = lastFocus
         if let cell = zoomCell, let d = detail, let from = frames.detailHero, let to = frames.cards[cell], !reduceMotion {
-            flight = Flight(title: d, rect: from, radius: 0, launched: true)
+            withoutAnimation { flight = .onBanner(d, from) }
             detailHeroVisible = false
             withAnimation(Motion.fade(0.2)) { detail = nil }
             withAnimation(Motion.zoom, completionCriteria: .logicallyComplete) {
-                flight?.rect = to
-                flight?.radius = 8
+                flight = .shrunk(d, banner: from, card: to)
             } completion: {
                 flight = nil
                 zoomCell = nil
@@ -684,7 +684,7 @@ struct DetailView: View {
     private func content(width: CGFloat) -> some View {
         let it = title.item
         return VStack(alignment: .leading, spacing: 0) {
-            hero(it, height: width * 0.48)
+            hero(it, height: width * 9 / 16)
             VStack(alignment: .leading, spacing: 30) {
                 HStack(alignment: .top, spacing: 48) {
                     VStack(alignment: .leading, spacing: 14) {

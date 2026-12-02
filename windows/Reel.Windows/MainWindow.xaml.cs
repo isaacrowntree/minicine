@@ -158,7 +158,7 @@ public partial class MainWindow : Window
             EmptyText.Text = !Lib.Loaded ? "Scanning your folders…"
                 : Tools.Find("ffprobe") is null ? "Reel needs ffprobe to read your videos. Install FFmpeg (winget install Gyan.FFmpeg), then restart Reel."
                 : query.Length > 0 ? $"Nothing matches “{query}”."
-                : tab == Tab.Home ? $"No videos found in {string.Join(", ", Lib.Settings.Roots)}. Add folders in Settings (Ctrl+,)."
+                : tab == Tab.Home ? $"No videos found in {string.Join(", ", Lib.Roots)}. Add folders in Settings (Ctrl+,)."
                 : "Nothing here yet.";
             EmptyText.Margin = new Thickness(pad, Math.Max(120, viewH * 0.3), pad, 0);
             EmptyText.Visibility = Visibility.Visible;

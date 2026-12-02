@@ -405,7 +405,7 @@ sealed class MainWindow
 
         if (p.Rows.Count == 0)
         {
-            var roots = string.Join(", ", Lib.Settings.Roots.Select(r => r.Replace(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "~")));
+            var roots = string.Join(", ", Lib.Roots.Select(r => r.Replace(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "~")));
             var msg = !Lib.Loaded ? "Scanning your folders…" : p.Name == "search" ? $"Nothing matches “{query}”." : p.Name == "home" ? $"No videos found in {roots}." : "Nothing here yet.";
             var empty = Ui.Label(msg, "empty", 0.5f);
             empty.SetMarginTop((int)(h * 0.3));

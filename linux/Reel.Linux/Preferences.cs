@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace Reel.Linux;
 
 /// Preferences: library folders, autoplay, player path, remembered track choices.
@@ -7,21 +5,7 @@ static class Preferences
 {
     static bool EnvRoots => Environment.GetEnvironmentVariable("REEL_DIRS") is { Length: > 0 };
 
-    /// Library.SaveSettings writes Settings.Roots, which REEL_DIRS replaces for the run; keep the saved folders on disk.
-    public static void Save(Library lib)
-    {
-        if (!EnvRoots) { lib.SaveSettings(); return; }
-        List<string>? saved = null;
-        try
-        {
-            if (File.Exists(Paths.Settings))
-                saved = JsonSerializer.Deserialize<Settings>(File.ReadAllText(Paths.Settings), Library.Json)?.Roots;
-        }
-        catch { }
-        var run = lib.Settings.Roots;
-        lib.Settings.Roots = saved ?? [];
-        try { lib.SaveSettings(); } finally { lib.Settings.Roots = run; }
-    }
+    public static void Save(Library lib) => lib.SaveSettings();
 
     static string Home(string p) => p.Replace(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "~");
 

@@ -53,9 +53,9 @@ public sealed class Library
     public Library()
     {
         Settings = Load<Settings>(Paths.Settings) ?? new Settings();
+        if (Settings.Roots.Count == 0) Settings.Roots = [Paths.DefaultDownloads()];
         var env = Environment.GetEnvironmentVariable("REEL_DIRS");
-        if (env is { Length: > 0 }) Settings.Roots = env.Split(Path.PathSeparator).ToList();   // this run only
-        else if (Settings.Roots.Count == 0) Settings.Roots = [Paths.DefaultDownloads()];
+        if (env is { Length: > 0 }) envRoots = env.Split(Path.PathSeparator).ToList();   // this run only, never saved
         cache = Load<CacheFile>(Paths.Cache) ?? new();
         state = Load<StateFile>(Paths.State) ?? new();
         Player = new Player(this);
@@ -87,8 +87,13 @@ public sealed class Library
     void SaveState() { lock (gate) Save(Paths.State, state); }
     public void SaveSettings() => Save(Paths.Settings, Settings);
 
+    List<string>? envRoots;
+    /// The folders being scanned: REEL_DIRS for this run if set, else the saved ones.
+    public IReadOnlyList<string> Roots => envRoots ?? Settings.Roots;
+
     public void SetRoots(List<string> roots)
     {
+        envRoots = null;
         Settings.Roots = roots;
         SaveSettings();
         StartWatching();
@@ -105,7 +110,7 @@ public sealed class Library
     {
         lock (gate) { if (Scanning) { rescanPending = true; return; } Scanning = true; }
         Notify();
-        var roots = Settings.Roots.ToList();
+        var roots = Roots.ToList();
         var files = await Task.Run(() => Walk(roots));
         var missing = files.Where(f => !cache.Probes.TryGetValue(f.Key, out var p) || p.Tracks is null).ToList();
         var probed = new ConcurrentDictionary<string, Probe>();
@@ -355,7 +360,7 @@ public sealed class Library
     public async Task TrashAsync(IReadOnlyList<Item> list)
     {
         var going = list.Select(i => i.Path).ToHashSet();
-        var roots = Settings.Roots.Select(r => System.IO.Path.GetFullPath(r).TrimEnd(System.IO.Path.DirectorySeparatorChar)).ToHashSet();
+        var roots = Roots.Select(r => System.IO.Path.GetFullPath(r).TrimEnd(System.IO.Path.DirectorySeparatorChar)).ToHashSet();
         var targets = new List<string>();
         foreach (var it in list)
         {
@@ -437,7 +442,7 @@ public sealed class Library
     {
         foreach (var w in watchers) w.Dispose();
         watchers.Clear();
-        foreach (var r in Settings.Roots.Where(Directory.Exists))
+        foreach (var r in Roots.Where(Directory.Exists))
         {
             try
             {
