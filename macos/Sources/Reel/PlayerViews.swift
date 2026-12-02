@@ -158,7 +158,7 @@ struct TrackPanel: View {
     }
 
     private func apply() {
-        if lib.player.current?.id == item.id { lib.player.applyTracks(lib.trackChoice(item)) }
+        if lib.player.current?.id == item.id { lib.player.applyTracks(lib.trackChoice(item), for: item) }
     }
 
     /// "English · Full Dialogue", or "English (track 2)" when several tracks would read the same.

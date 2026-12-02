@@ -22,6 +22,15 @@ public enum TrackSource { Pattern, Show, Auto, Unsure, FileDefault }
 
 public sealed record TrackChoice(Track? Audio, Track? Sub, bool SubOff, TrackSource Source, string Note)
 {
+    /// The exact tracks to play, as the title's page shows them. "File defaults" becomes the file's default audio
+    /// track and its default subtitle track (or none), never "let the player decide".
+    public (Track? Audio, Track? Sub) Resolved(Item item)
+    {
+        var a = Audio ?? item.AudioTracks.FirstOrDefault(t => t.IsDefault) ?? item.AudioTracks.FirstOrDefault();
+        if (SubOff) return (a, null);
+        return (a, Sub ?? (Source == TrackSource.FileDefault ? item.SubTracks.FirstOrDefault(t => t.IsDefault) : null));
+    }
+
     public string Status(int sameCount) => Source switch
     {
         TrackSource.FileDefault => "File defaults",

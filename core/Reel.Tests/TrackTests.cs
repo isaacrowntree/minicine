@@ -71,3 +71,28 @@ public class TextTests
     [Fact] public void DecodesHtmlEntities() => Assert.Equal("Judith O'Dea & Co \"x\"", Util.Text("Judith O&apos;Dea &amp; Co &quot;x&quot;"));
     [Fact] public void LeavesPlainTextAlone() => Assert.Equal("Plain", Util.Text("Plain"));
 }
+
+public class ResolvedTests
+{
+    static Track A(int n, string lang, bool def = false) => new() { Type = "audio", N = n, Lang = lang, IsDefault = def };
+    static Track S(int n, string lang, string title = "", bool def = false, bool forced = false) => new() { Type = "sub", N = n, Lang = lang, Title = title, IsDefault = def, Forced = forced };
+    static Item Film(params Track[] t) => new() { Id = "f", Path = "/f.mkv", Title = "Film", Kind = Kind.Movie, Probe = new Probe { Duration = 5000, Tracks = t.ToList() } };
+
+    [Fact]
+    public void EnglishFilmWithoutDefaultSubsPlaysWithSubtitlesOff()
+    {
+        var film = Film(A(1, "eng", def: true), S(1, "eng", "English (SRT)"), S(2, "eng", "SDH"));
+        var c = TrackPicker.Choose(film, null, null);
+        Assert.Equal(TrackSource.FileDefault, c.Source);
+        var (a, s) = c.Resolved(film);
+        Assert.Equal((1, (Track?)null), (a!.N, s));
+    }
+
+    [Fact]
+    public void FileDefaultKeepsADefaultForcedTrack()
+    {
+        var film = Film(A(1, "eng", def: true), S(1, "eng", "Forced", def: true, forced: true), S(2, "eng"));
+        var (_, s) = TrackPicker.Choose(film, null, null).Resolved(film);
+        Assert.Equal(1, s!.N);
+    }
+}

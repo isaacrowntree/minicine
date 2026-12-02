@@ -31,6 +31,14 @@ struct TrackChoice {
     var subOff = false
     var source: TrackSource
     var note: String
+
+    /// The exact tracks to play, as the title's page shows them. "File defaults" becomes the file's default audio
+    /// track and its default subtitle track (or none), never "let the player decide": players differ.
+    func resolved(for item: Item) -> (audio: Track?, sub: Track?) {
+        let a = audio ?? item.audioTracks.first(where: \.isDefault) ?? item.audioTracks.first
+        if subOff { return (a, nil) }
+        return (a, sub ?? (source == .fileDefault ? item.subTracks.first(where: \.isDefault) : nil))
+    }
 }
 
 enum TrackPicker {

@@ -135,7 +135,7 @@ final class Player {
                     guard let self, let path = r["data"] as? String, let item = lib?.item(atPath: path), let lib else { return }
                     current = item
                     if seekToStart { socket?.send(["seek", 0, "absolute"]); seekToStart = false }
-                    applyTracks(lib.trackChoice(item))
+                    applyTracks(lib.trackChoice(item), for: item)
                 }
                 return
             }
@@ -228,7 +228,7 @@ final class Player {
             socket?.send(["get_property", "path"]) { [weak self] r in
                 guard let self, let path = r["data"] as? String, let item = lib?.item(atPath: path), let lib else { return }
                 current = item
-                applyTracks(lib.trackChoice(item))
+                applyTracks(lib.trackChoice(item), for: item)
             }
         case "end-file":
             if e["reason"] as? String == "eof" { finished() }
@@ -237,12 +237,13 @@ final class Player {
     }
 
     /// Re-applies the chosen tracks to whatever IINA is playing (also used when you change them in Reel mid-episode).
-    func applyTracks(_ c: TrackChoice) {
-        guard c.source != .fileDefault else { return }
+    /// Sets both tracks explicitly, exactly as the title's page shows them, so the player's own automatic
+    /// choice (IINA's differs from mpv's) or the previous video's tracks never decide.
+    func applyTracks(_ c: TrackChoice, for item: Item) {
         ignoreTrackEventsUntil = Date().addingTimeInterval(3)
-        if let a = c.audio { socket?.send(["set_property", "aid", a.n]) }
-        if c.subOff { socket?.send(["set_property", "sid", "no"]) }
-        else if let s = c.sub { socket?.send(["set_property", "sid", s.n]) }
+        let r = c.resolved(for: item)
+        socket?.send(["set_property", "aid", r.audio.map { $0.n as Any } ?? "auto"])
+        socket?.send(["set_property", "sid", r.sub.map { $0.n as Any } ?? "no"])
     }
 
     private func finished() {

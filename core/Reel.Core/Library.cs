@@ -404,7 +404,7 @@ public sealed class Library
             if (item.ShowKey is { } k) state.RulesByShow[k] = rule;
         }
         SaveState(); Notify();
-        if (Player.Current?.Id == item.Id) Player.ApplyTracks(TrackChoiceFor(item));
+        if (Player.Current?.Id == item.Id) Player.ApplyTracks(TrackChoiceFor(item), item);
     }
 
     public void ClearTrackRule(Item item)
@@ -415,7 +415,7 @@ public sealed class Library
             if (item.ShowKey is { } k) state.RulesByShow.Remove(k);
         }
         SaveState(); Notify();
-        if (Player.Current?.Id == item.Id) Player.ApplyTracks(TrackChoiceFor(item));
+        if (Player.Current?.Id == item.Id) Player.ApplyTracks(TrackChoiceFor(item), item);
     }
 
     public void ForgetTrackRules() { lock (gate) { state.RulesByPattern.Clear(); state.RulesByShow.Clear(); } SaveState(); Notify(); }

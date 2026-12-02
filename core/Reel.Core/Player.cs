@@ -154,7 +154,7 @@ public sealed class Player
                 Current ??= item;
                 ignoreTrackEventsUntil = DateTime.UtcNow.AddSeconds(4);
                 if (seekToStart) { c.Send(["seek", 0, "absolute"]); seekToStart = false; }
-                ApplyTracks(lib.TrackChoiceFor(item));
+                ApplyTracks(lib.TrackChoiceFor(item), item);
             }));
         return true;
     }
@@ -208,7 +208,7 @@ public sealed class Player
                 if (r.TryGetProperty("data", out var p) && p.ValueKind == JsonValueKind.String && lib.ItemAtPath(p.GetString()!) is { } item)
                 {
                     Current = item;
-                    ApplyTracks(lib.TrackChoiceFor(item));
+                    ApplyTracks(lib.TrackChoiceFor(item), item);
                 }
             }));
         }
@@ -216,13 +216,14 @@ public sealed class Player
     }
 
     /// Sets the chosen audio/subtitle tracks on whatever is playing.
-    public void ApplyTracks(TrackChoice c)
+    /// Sets both tracks explicitly, exactly as the title's page shows them, so neither the player's own automatic
+    /// choice nor the previous video's tracks decide.
+    public void ApplyTracks(TrackChoice c, Item item)
     {
-        if (c.Source == TrackSource.FileDefault) return;
         ignoreTrackEventsUntil = DateTime.UtcNow.AddSeconds(3);
-        if (c.Audio is { } a) ipc?.Send(["set_property", "aid", a.N]);
-        if (c.SubOff) ipc?.Send(["set_property", "sid", "no"]);
-        else if (c.Sub is { } s) ipc?.Send(["set_property", "sid", s.N]);
+        var (a, s) = c.Resolved(item);
+        ipc?.Send(["set_property", "aid", a is null ? "auto" : a.N]);
+        ipc?.Send(["set_property", "sid", s is null ? "no" : s.N]);
     }
 
     void Finished()
