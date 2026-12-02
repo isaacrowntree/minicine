@@ -1,0 +1,159 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using Microsoft.Win32;
+using Reel;
+
+namespace ReelWin;
+
+/// Settings: watched folders, autoplay, remembered track patterns, and which player to use.
+sealed class SettingsWindow : Window
+{
+    readonly Library lib;
+    readonly ListBox folders = new() { Height = 150 };
+    readonly Button remove;
+    readonly TextBlock patterns = Ui.Text("", 13, color: Ui.Dim);
+    readonly Button forget;
+    readonly TextBlock detected = Ui.Text("", 12, color: Ui.Dim, wrap: true);
+    readonly TextBox playerPath = new() { MinWidth = 300 };
+
+    public SettingsWindow(Library lib)
+    {
+        this.lib = lib;
+        Title = "Reel Settings";
+        Width = 600;
+        SizeToContent = SizeToContent.Height;
+        ResizeMode = ResizeMode.NoResize;
+        ShowInTaskbar = false;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        Background = Ui.Panel;
+        Foreground = Ui.White;
+        FontFamily = Ui.Font;
+        FontSize = 13;
+        UseLayoutRounding = true;
+        SourceInitialized += (_, _) => Chrome.Apply(this);
+        KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
+
+        var root = new StackPanel { Margin = new Thickness(28, 22, 28, 26) };
+
+        root.Children.Add(Header("Folders Reel watches"));
+        folders.SelectionChanged += (_, _) => UpdateButtons();
+        root.Children.Add(folders);
+        var folderButtons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
+        folderButtons.Children.Add(Ui.Button("Add folder…", null, AddFolder));
+        remove = Ui.Button("Remove", null, RemoveFolder);
+        remove.Margin = new Thickness(8, 0, 0, 0);
+        folderButtons.Children.Add(remove);
+        root.Children.Add(folderButtons);
+
+        root.Children.Add(Header("Playback"));
+        var autoplay = new CheckBox { Content = "Play the next episode automatically", IsChecked = lib.Settings.AutoplayNext };
+        autoplay.Click += (_, _) => { lib.Settings.AutoplayNext = autoplay.IsChecked == true; lib.SaveSettings(); };
+        root.Children.Add(autoplay);
+        var patternRow = new DockPanel { Margin = new Thickness(0, 14, 0, 0) };
+        forget = Ui.Button("Forget all", null, () => { lib.ForgetTrackRules(); UpdateButtons(); });
+        DockPanel.SetDock(forget, Dock.Right);
+        patternRow.Children.Add(forget);
+        patterns.VerticalAlignment = VerticalAlignment.Center;
+        patternRow.Children.Add(patterns);
+        root.Children.Add(patternRow);
+
+        root.Children.Add(Header("Player"));
+        root.Children.Add(detected);
+        var pathRow = new DockPanel { Margin = new Thickness(0, 10, 0, 0) };
+        var browse = Ui.Button("Browse…", null, BrowsePlayer);
+        browse.Margin = new Thickness(8, 0, 0, 0);
+        var clear = Ui.Button("Use default", null, () => SetPlayer(null));
+        clear.Margin = new Thickness(8, 0, 0, 0);
+        DockPanel.SetDock(clear, Dock.Right);
+        DockPanel.SetDock(browse, Dock.Right);
+        pathRow.Children.Add(clear);
+        pathRow.Children.Add(browse);
+        playerPath.Text = lib.Settings.PlayerPath ?? "";
+        playerPath.LostKeyboardFocus += (_, _) => SetPlayer(playerPath.Text);
+        playerPath.KeyDown += (_, e) => { if (e.Key == Key.Enter) SetPlayer(playerPath.Text); };
+        System.Windows.Automation.AutomationProperties.SetName(playerPath, "Player path");
+        pathRow.Children.Add(playerPath);
+        root.Children.Add(pathRow);
+
+        var note = Ui.Text("Anime defaults to Japanese audio with full English subtitles. Change the tracks on any title (or in the player while it plays) " +
+                           "and Reel uses that choice for every file with the same track pattern. Artwork comes from Cinemeta (only titles are looked up). " +
+                           $"Reel keeps its data in {Paths.Data}.", 12, color: Ui.Dim, wrap: true);
+        note.Margin = new Thickness(0, 22, 0, 0);
+        root.Children.Add(note);
+
+        Content = root;
+        FillFolders();
+        UpdateButtons();
+    }
+
+    static TextBlock Header(string s)
+    {
+        var t = Ui.Text(s, 15, FontWeights.SemiBold);
+        t.Margin = new Thickness(0, 18, 0, 10);
+        return t;
+    }
+
+    void FillFolders()
+    {
+        folders.Items.Clear();
+        foreach (var r in lib.Settings.Roots)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Tag = r };
+            row.Children.Add(Ui.Icon(Ui.GFolder, 14, Ui.Accent));
+            var label = Ui.Text(r, 13);
+            label.Margin = new Thickness(10, 0, 0, 0);
+            row.Children.Add(label);
+            folders.Items.Add(new ListBoxItem { Content = row, Tag = r, ToolTip = r });
+        }
+    }
+
+    void UpdateButtons()
+    {
+        remove.IsEnabled = folders.SelectedItem is not null && lib.Settings.Roots.Count > 1;
+        patterns.Text = $"Remembered track patterns: {lib.RememberedPatterns}";
+        forget.IsEnabled = lib.RememberedPatterns > 0;
+        detected.Text = lib.Player.PlayerPath is { } p
+            ? $"Reel plays videos with {p}."
+            : "No player found. Install mpv (winget install mpv) or mpv.net (winget install mpv.net), then restart Reel, or choose its .exe below.";
+    }
+
+    void AddFolder()
+    {
+        var dlg = new OpenFolderDialog { Title = "Choose folders with videos", Multiselect = true };
+        if (dlg.ShowDialog(this) != true) return;
+        var roots = lib.Settings.Roots.ToList();
+        foreach (var f in dlg.FolderNames)
+            if (!roots.Contains(f, StringComparer.OrdinalIgnoreCase)) roots.Add(f);
+        lib.SetRoots(roots);
+        FillFolders();
+        UpdateButtons();
+    }
+
+    void RemoveFolder()
+    {
+        if (folders.SelectedItem is not ListBoxItem { Tag: string r } || lib.Settings.Roots.Count <= 1) return;
+        lib.SetRoots(lib.Settings.Roots.Where(x => x != r).ToList());
+        FillFolders();
+        UpdateButtons();
+    }
+
+    void BrowsePlayer()
+    {
+        var dlg = new OpenFileDialog { Title = "Choose mpv.exe or mpvnet.exe", Filter = "Programs (*.exe)|*.exe" };
+        if (dlg.ShowDialog(this) == true) SetPlayer(dlg.FileName);
+    }
+
+    void SetPlayer(string? path)
+    {
+        path = path?.Trim().Trim('"');
+        var value = string.IsNullOrEmpty(path) ? null : path;
+        if (value is not null && !File.Exists(value)) { detected.Text = $"Can’t find {value}."; return; }
+        if (value == lib.Settings.PlayerPath) { UpdateButtons(); return; }
+        lib.Settings.PlayerPath = value;
+        lib.SaveSettings();
+        playerPath.Text = value ?? "";
+        UpdateButtons();
+    }
+}

@@ -9,6 +9,7 @@ struct ReelApp: App {
         Diagnostics.dumpTracksIfAsked()
         DetailRenderer.runIfAsked()
         DetailRenderer.renderHomeIfAsked()
+        Demo.startIfAsked()
     }
 
     var body: some Scene {

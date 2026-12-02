@@ -40,6 +40,11 @@ final class ImageStore {
     static let shared = ImageStore()
     private(set) var images: [String: NSImage] = [:]
     private(set) var failed: Set<String> = []
+    /// Average colour of each loaded backdrop/frame, for ambient tinting.
+    private(set) var colors: [String: Color] = [:]
+
+    /// The ambient colour for a title's artwork (falls back to a neutral dark grey until it loads).
+    func ambient(_ item: Item, _ meta: Meta?) -> Color { colors[Artwork.key(item, meta)] ?? Color(white: 0.16) }
     @ObservationIgnored private var loading: Set<String> = []
     @ObservationIgnored private let gate = AsyncSemaphore(2)
 
@@ -63,7 +68,11 @@ final class ImageStore {
     func markFailed(_ key: String) { failed.insert(key) }
 
     /// Synchronous preload from disk (offscreen rendering only).
-    func preload(key: String, file: URL) { if let img = NSImage(contentsOf: file) { images[key] = img } }
+    func preload(key: String, file: URL) {
+        guard let img = NSImage(contentsOf: file) else { return }
+        images[key] = img
+        if colors[key] == nil, key.hasPrefix("art:") || key.hasPrefix("thumb:") { colors[key] = Ambient.color(of: img) }
+    }
 
     func load(key: String, item: Item?, file: URL?) async {
         if images[key] != nil || loading.contains(key) { return }
@@ -71,8 +80,12 @@ final class ImageStore {
         defer { loading.remove(key) }
         var url = file
         if url == nil, let item { url = await Thumbnailer.thumbnail(for: item, gate: gate) }
-        guard let url, let img = await Task.detached(operation: { NSImage(contentsOf: url) }).value else { return }
-        images[key] = img
+        guard let url, let loaded = await Task.detached(operation: { () -> (NSImage, Color?)? in
+            guard let img = NSImage(contentsOf: url) else { return nil }
+            return (img, Ambient.color(of: img))
+        }).value else { return }
+        images[key] = loaded.0
+        if let c = loaded.1 { colors[key] = c }
     }
 }
 
@@ -81,21 +94,25 @@ struct Artwork: View {
     let item: Item
     var meta: Meta?
     var preferFrame = false
+    var reveal = true          // sharpen in when the image first arrives (off for copies of an on-screen image)
     private var store: ImageStore { .shared }
-    private var key: String {
+    static func key(_ item: Item, _ meta: Meta?, preferFrame: Bool = false) -> String {
         if !preferFrame, let b = meta?.backdrop { return "art:" + b }
         return "thumb:" + item.id
     }
+    private var key: String { Artwork.key(item, meta, preferFrame: preferFrame) }
 
     var body: some View {
         Color.panel
             .overlay {
                 if let img = store.images[key] {
-                    Image(nsImage: img).resizable().scaledToFill().transition(.opacity)
+                    if reveal { Image(nsImage: img).resizable().scaledToFill().modifier(Reveal()) }
+                    else { Image(nsImage: img).resizable().scaledToFill() }
+                } else {
+                    Shimmer()
                 }
             }
             .clipped()
-            .animation(.easeOut(duration: 0.25), value: store.images[key] != nil)
             .task(id: key) {
                 let file = preferFrame ? nil : meta?.backdropURL
                 await store.load(key: key, item: file == nil ? item : nil, file: file)

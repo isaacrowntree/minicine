@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Reel
+GenericName=Video Library
+Comment=A poster wall for the videos in your folders
+Exec=reel
+Icon=video-x-generic
+Terminal=false
+Categories=AudioVideo;Video;Player;GTK;GNOME;
+Keywords=movies;shows;tv;mpv;library;
+StartupNotify=true

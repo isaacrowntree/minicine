@@ -126,15 +126,15 @@ public sealed class Player
                                       "--save-position-on-quit=yes", $"--watch-later-directory={Paths.WatchLater}", item.Path })
                 psi.ArgumentList.Add(a);
             Process.Start(psi);
-            for (var i = 0; i < 60 && ipc is null; i++) { await Task.Delay(250); Attach(); }
+            for (var i = 0; i < 60 && ipc is null; i++) { await Task.Delay(250); Attach(launched: true); }
         }
         finally { launching = false; }
     }
 
     /// After Reel restarts, pick up a player it launched earlier (if it's still open).
-    public void Reattach() { if (ipc is null) Attach(); }
+    public void Reattach() { if (ipc is null) Attach(launched: false); }
 
-    bool Attach()
+    bool Attach(bool launched)
     {
         var c = MpvIpc.Connect(Paths.IpcServer);
         if (c is null) return false;
@@ -145,6 +145,17 @@ public sealed class Player
         for (var i = 0; i < props.Length; i++) c.Send(["observe_property", i + 1, props[i]]);
         c.Send(["get_property", "pid"], r => { if (r.TryGetProperty("data", out var d) && d.ValueKind == JsonValueKind.Number) pid = d.GetInt32(); });
         poll = new Timer(_ => lib.Post(Poll), null, 1000, 1000);
+        // A player we just launched has usually loaded its first file before the socket accepted us, so that
+        // file's "file-loaded" event (which applies the chosen tracks and "from the start") never reaches us.
+        if (launched)
+            c.Send(["get_property", "path"], r => lib.Post(() =>
+            {
+                if (!r.TryGetProperty("data", out var p) || p.ValueKind != JsonValueKind.String || lib.ItemAtPath(p.GetString()!) is not { } item) return;
+                Current ??= item;
+                ignoreTrackEventsUntil = DateTime.UtcNow.AddSeconds(4);
+                if (seekToStart) { c.Send(["seek", 0, "absolute"]); seekToStart = false; }
+                ApplyTracks(lib.TrackChoiceFor(item));
+            }));
         return true;
     }
 

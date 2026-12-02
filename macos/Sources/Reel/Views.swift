@@ -21,6 +21,7 @@ extension EnvironmentValues { @Entry var reelStatic = false }
 struct MaybeScroll<Content: View>: View {
     let axis: Axis.Set
     var staticHeight: CGFloat? = nil   // horizontal rows: their height, so the overflow can be clipped
+    var onOffset: ((CGFloat) -> Void)? = nil
     @ViewBuilder let content: () -> Content
     @Environment(\.reelStatic) private var isStatic
     var body: some View {
@@ -30,6 +31,7 @@ struct MaybeScroll<Content: View>: View {
             Color.clear.overlay(alignment: .topLeading) { content().fixedSize(horizontal: false, vertical: true) }.clipped()
         } else {
             ScrollView(axis) { content() }.scrollIndicators(.hidden)
+                .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in onOffset?(y) }
         }
     }
 }
@@ -51,6 +53,16 @@ struct ContentView: View {
     @State private var lastFocus: Cell?
     @State private var size = CGSize(width: 1400, height: 900)
     @State private var trashing: Title?
+    @State private var frames = FrameStore()
+    @State private var flight: Flight?
+    @State private var zoomCell: Cell?
+    @State private var detailHeroVisible = true
+    @State private var scrollY: CGFloat = 0
+    @State private var heroIndex = 0
+    @State private var hoverFocus = false
+    @State private var demoPointer: CGPoint?
+    @Namespace private var tabPill
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var focus: Cell?
     @FocusState private var searchFocused: Bool
     @Environment(\.reelStatic) private var isStatic
@@ -63,15 +75,30 @@ struct ContentView: View {
 
     var body: some View {
         let built = buildRows()
+        let heroH = min(size.height * 0.72, size.width * 0.52)
+        let heroTitle = built.featured.isEmpty ? nil : built.featured[min(heroIndex, built.featured.count - 1)]
+        let ambient = heroTitle.map { ImageStore.shared.ambient($0.item, $0.meta) } ?? Color.bg
+        let pageTint = built.featured.isEmpty ? Color.bg : Color.bg.mix(with: ambient, by: 0.2)
         ZStack(alignment: .top) {
-            Color.bg
+            // The page takes a wash of colour from the banner's artwork.
+            // (In an overlay so its height can never change the page's layout.)
+            Color.bg.overlay(alignment: .top) {
+                VStack(spacing: 0) {
+                    pageTint.frame(height: heroH)
+                    LinearGradient(colors: [pageTint, Color.bg], startPoint: .top, endPoint: .bottom).frame(height: 520)
+                }
+                .offset(y: -max(0, scrollY))
+                .animation(Motion.gentle, value: heroTitle?.id)
+            }
+            .clipped()
             ScrollViewReader { proxy in
-                MaybeScroll(axis: .vertical) {
+                MaybeScroll(axis: .vertical, onOffset: { scrollY = $0 }) {
                     VStack(alignment: .leading, spacing: 0) {
                         Group {
-                            if let h = built.hero {
-                                HeroView(title: h, pad: pad, height: min(size.height * 0.72, size.width * 0.52),
-                                         play: { lib.play(h.item) }, info: { open(h) })
+                            if !built.featured.isEmpty {
+                                HeroView(titles: built.featured, index: $heroIndex, pad: pad, height: heroH, scrollY: scrollY,
+                                         pageTint: pageTint, paused: detail != nil,
+                                         play: { lib.play($0.item) }, info: { open($0, from: nil) })
                             } else {
                                 Color.clear.frame(height: 84)
                             }
@@ -81,14 +108,16 @@ struct ContentView: View {
                         VStack(alignment: .leading, spacing: 0) {
                             ForEach(built.rows) { row in rowView(row) }
                         }
-                        .padding(.top, built.hero == nil ? 0 : -60)
+                        .padding(.top, built.featured.isEmpty ? 0 : -60)
                     }
                     .padding(.bottom, 60)
                 }
                 .onChange(of: focus) { _, f in
+                    // Hovering moves focus (so only one card is ever active) but must never scroll the page.
+                    if hoverFocus { hoverFocus = false; return }
                     guard let f else { return }
-                    withAnimation(.easeOut(duration: 0.25)) {
-                        if f.r == 0 && built.hero != nil { proxy.scrollTo("top", anchor: .top) }
+                    withAnimation(Motion.spring) {
+                        if f.r == 0 && !built.featured.isEmpty { proxy.scrollTo("top", anchor: .top) }
                         proxy.scrollTo(f, anchor: nil)
                     }
                 }
@@ -96,19 +125,32 @@ struct ContentView: View {
             }
             topBar
             if let d = detail {
-                DetailView(title: lib.titles.first { $0.id == d.id } ?? d, close: closeDetail, trash: { trashing = $0 })
+                DetailView(title: lib.titles.first { $0.id == d.id } ?? d, close: closeDetail, trash: { trashing = $0 },
+                           heroVisible: detailHeroVisible, onHeroFrame: heroLanded)
                     .transition(.opacity)
+            }
+            // The zoom: a copy of the artwork flying between the card and the detail banner, above everything.
+            if let f = flight {
+                Artwork(item: f.title.item, meta: f.title.meta, reveal: false)
+                    .frame(width: f.rect.width, height: f.rect.height)
+                    .clipShape(RoundedRectangle(cornerRadius: f.radius))
+                    .shadow(color: .black.opacity(0.5), radius: 30, y: 14)
+                    .position(x: f.rect.midX, y: f.rect.midY)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .allowsHitTesting(false)
             }
             VStack(spacing: 12) {
                 Spacer()
-                if let t = lib.toast { Toast(text: t).transition(.move(edge: .bottom).combined(with: .opacity)) }
+                if let t = lib.toast { Toast(text: t, item: lib.toastItem).transition(.move(edge: .bottom).combined(with: .opacity)) }
                 if lib.player.isActive && detail == nil { NowPlayingBar().transition(.move(edge: .bottom).combined(with: .opacity)) }
             }
             .padding(.bottom, 24)
         }
-        .animation(.easeOut(duration: 0.18), value: detail?.id)
-        .animation(.easeOut(duration: 0.2), value: lib.toast)
-        .animation(.easeOut(duration: 0.2), value: lib.player.isActive)
+        .coordinateSpace(.named("root"))
+        .environment(\.demoPointer, demoPointer)
+        .onReceive(NotificationCenter.default.publisher(for: Demo.note)) { n in runDemoStep(n.object as? Demo.Step, rows: built.rows) }
+        .animation(Motion.spring, value: lib.toast)
+        .animation(Motion.spring, value: lib.player.isActive)
         .confirmationDialog("Move “\(trashing?.displayTitle ?? "")” to the Trash?", isPresented: Binding(get: { trashing != nil }, set: { if !$0 { trashing = nil } }), presenting: trashing) { t in
             Button("Move to Trash", role: .destructive) {
                 if detail?.id == t.id { closeDetail() }
@@ -130,11 +172,12 @@ struct ContentView: View {
 
     // MARK: Rows
 
-    private func buildRows() -> (hero: Title?, rows: [NavRow]) {
+    private func buildRows() -> (featured: [Title], rows: [NavRow]) {
         let all = lib.titles
         var sections: [(String, [Title], Bool)] = []
         let resumeRow = "Continue watching"
         var hero: Title?
+        var featured: [Title] = []
         if !query.isEmpty {
             let q = query.lowercased()
             let hits = all.filter {
@@ -150,6 +193,10 @@ struct ContentView: View {
             let features = all.filter { $0.type != .video }
             let recent = features.sorted { $0.added > $1.added }
             hero = cont.first ?? recent.first ?? all.first
+            // Banner: what you're watching, then recent titles that have real artwork (up to five).
+            var seen = Set<String>()
+            featured = ([hero].compactMap { $0 } + cont + recent.filter { $0.meta?.backdrop != nil })
+                .filter { seen.insert($0.id).inserted }.prefix(5).map { $0 }
             let fancy = features.filter { $0.item.fancy }
             sections = [
                 (resumeRow, cont, true),
@@ -171,7 +218,7 @@ struct ContentView: View {
                 }
             }
         }
-        return (hero, rows)
+        return (featured, rows)
     }
 
     @ViewBuilder private func rowView(_ row: NavRow) -> some View {
@@ -181,7 +228,7 @@ struct ContentView: View {
                     .padding(.top, row.strip ? 0 : 8)
             }
             if row.strip {
-                MaybeScroll(axis: .horizontal, staticHeight: cardW * 9 / 16 + 50) {
+                RowStrip(height: cardW * 9 / 16 + 50, pad: pad) {
                     HStack(spacing: gap) {
                         ForEach(Array(row.titles.enumerated()), id: \.element.id) { c, t in
                             card(t, Cell(r: row.id, c: c), width: cardW)
@@ -204,15 +251,23 @@ struct ContentView: View {
     }
 
     private func card(_ t: Title, _ cell: Cell, width: CGFloat) -> some View {
-        CardView(title: t, width: width, focused: focus == cell, play: { focus = cell; lib.play(t.item) }, details: { focus = cell; open(t) })
+        CardView(title: t, width: width, focused: focus == cell, hidden: zoomCell == cell && (detail != nil || flight != nil),
+                 stagger: min(0.7, Double(cell.r) * 0.07 + Double(cell.c) * 0.04),
+                 play: { focus = cell; lib.play(t.item) }, details: { focus = cell; open(t, from: cell) },
+                 hovered: { inside in
+                     guard inside, detail == nil, !searchFocused, focus != cell else { return }
+                     hoverFocus = true
+                     focus = cell
+                 })
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("root")) } action: { frames.cards[cell] = $0 }
             .focusable()
             .focusEffectDisabled()
             .focused($focus, equals: cell)
-            .onTapGesture { focus = cell; open(t) }
+            .onTapGesture { focus = cell; open(t, from: cell) }
             .onKeyPress(.return) { lib.play(t.item); return .handled }
-            .onKeyPress(.space) { open(t); return .handled }
-            .onKeyPress("i") { open(t); return .handled }
-            .contextMenu { TitleMenu(title: t, info: { open(t) }, trash: { trashing = t }) }
+            .onKeyPress(.space) { open(t, from: cell); return .handled }
+            .onKeyPress("i") { open(t, from: cell); return .handled }
+            .contextMenu { TitleMenu(title: t, info: { open(t, from: cell) }, trash: { trashing = t }) }
             .id(cell)
     }
 
@@ -228,13 +283,21 @@ struct ContentView: View {
     private var topBar: some View {
         HStack(spacing: 26) {
             Text("REEL").font(.system(size: 20, weight: .heavy)).tracking(3.5).foregroundStyle(Color.accent)
-            HStack(spacing: 20) {
+            HStack(spacing: 4) {
                 ForEach(Tab.allCases) { t in
+                    let on = tab == t && query.isEmpty
                     Text(t.rawValue)
-                        .font(.system(size: 14, weight: tab == t && query.isEmpty ? .semibold : .regular))
-                        .foregroundStyle(tab == t && query.isEmpty ? Color.white : Color.dim)
-                        .contentShape(Rectangle())
-                        .onTapGesture { query = ""; tab = t; focus = Cell(r: 0, c: 0) }
+                        .font(.system(size: 14, weight: on ? .semibold : .regular))
+                        .foregroundStyle(on ? Color.white : Color.dim)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background {
+                            if on {
+                                let pill = Capsule().fill(Color.white.opacity(0.13)).overlay(Capsule().strokeBorder(Color.white.opacity(0.12)))
+                                if isStatic { pill } else { pill.matchedGeometryEffect(id: "tab", in: tabPill) }
+                            }
+                        }
+                        .contentShape(Capsule())
+                        .onTapGesture { withAnimation(Motion.snappy) { query = ""; tab = t }; focus = Cell(r: 0, c: 0) }
                 }
             }
             Spacer()
@@ -260,8 +323,17 @@ struct ContentView: View {
         .padding(.leading, 86)
         .padding(.trailing, pad)
         .padding(.top, 14)
-        .padding(.bottom, 26)
-        .background(LinearGradient(colors: [Color.bg.opacity(0.96), Color.bg.opacity(0)], startPoint: .top, endPoint: .bottom))
+        .padding(.bottom, scrolledPastHero ? 12 : 26)
+        .background {
+            // Clear over the banner; frosted glass once the page scrolls underneath.
+            ZStack {
+                LinearGradient(colors: [Color.bg.opacity(0.7), Color.bg.opacity(0)], startPoint: .top, endPoint: .bottom)
+                    .opacity(scrolledPastHero ? 0 : 1)
+                Rectangle().fill(.clear).glass(in: Rectangle()).opacity(scrolledPastHero ? 1 : 0)
+                    .overlay(alignment: .bottom) { Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1).opacity(scrolledPastHero ? 1 : 0) }
+            }
+            .animation(Motion.spring, value: scrolledPastHero)
+        }
     }
 
     // MARK: Navigation
@@ -283,14 +355,68 @@ struct ContentView: View {
         focus = Cell(r: r, c: c)
     }
 
-    private func open(_ t: Title) {
+    /// Demo mode (REEL_DEMO=1): scripted steps, so motion can be recorded without touching the real mouse or keyboard.
+    private func runDemoStep(_ step: Demo.Step?, rows: [NavRow]) {
+        switch step {
+        case .focus(let r, let c): withAnimation(Motion.snappy) { focus = Cell(r: r, c: c) }
+        case .pointer(let p): withAnimation(.interactiveSpring(response: 0.3 * Motion.slow, dampingFraction: 0.8)) { demoPointer = p }
+        case .open(let r, let c): if r < rows.count, c < rows[r].titles.count { open(rows[r].titles[c], from: Cell(r: r, c: c)) }
+        case .close: closeDetail()
+        case .tab(let t): withAnimation(Motion.snappy) { tab = t }
+        case .hero(let i): withAnimation(Motion.gentle) { heroIndex = i }
+        case .markWatched(let r, let c): if r < rows.count, c < rows[r].titles.count { let t = rows[r].titles[c]; lib.setWatched(t.type == .show ? t.episodes : [t.item], true) }
+        case nil: break
+        }
+    }
+
+    private var scrolledPastHero: Bool { scrollY > max(40, min(size.height * 0.72, size.width * 0.52) - 150) || tab != .home || !query.isEmpty }
+
+    /// Opens the detail panel. From a card, the card's artwork flies up into the panel's banner.
+    private func open(_ t: Title, from cell: Cell?) {
         lastFocus = focus
-        detail = t
+        if let cell, let r = frames.cards[cell], !reduceMotion {
+            zoomCell = cell
+            detailHeroVisible = false
+            flight = Flight(title: t, rect: r, radius: 8)
+        } else {
+            zoomCell = nil
+            detailHeroVisible = true
+        }
+        withAnimation(Motion.fade(0.22)) { detail = t }
+    }
+
+    /// The panel has laid out: fly the artwork to where its banner is, then hand over to the real banner.
+    private func heroLanded(_ target: CGRect) {
+        frames.detailHero = target
+        guard var f = flight, !f.launched else { return }
+        f.launched = true
+        flight = f
+        withAnimation(Motion.zoom, completionCriteria: .logicallyComplete) {
+            flight?.rect = target
+            flight?.radius = 0
+        } completion: {
+            detailHeroVisible = true
+            flight = nil
+        }
     }
 
     private func closeDetail() {
-        detail = nil
         let f = lastFocus
+        if let cell = zoomCell, let d = detail, let from = frames.detailHero, let to = frames.cards[cell], !reduceMotion {
+            flight = Flight(title: d, rect: from, radius: 0, launched: true)
+            detailHeroVisible = false
+            withAnimation(Motion.fade(0.2)) { detail = nil }
+            withAnimation(Motion.zoom, completionCriteria: .logicallyComplete) {
+                flight?.rect = to
+                flight?.radius = 8
+            } completion: {
+                flight = nil
+                zoomCell = nil
+            }
+        } else {
+            withAnimation(Motion.fade(0.2)) { detail = nil }
+            zoomCell = nil
+        }
         DispatchQueue.main.async { focus = f ?? Cell(r: 0, c: 0) }
     }
 }
@@ -312,8 +438,9 @@ struct CardAction: View {
         .foregroundStyle(primary ? Color.black : Color.white)
         .background(primary ? (hover ? Color.accent : Color.white) : Color.white.opacity(hover ? 0.32 : 0.2), in: Capsule())
         .contentShape(Capsule())
+        .animation(Motion.snappy, value: hover)
         .onHover { hover = $0 }
-        .onTapGesture(perform: action)
+        .modifier(Pressable(action: action))
     }
 }
 
@@ -321,15 +448,21 @@ struct CardView: View {
     let title: Title
     let width: CGFloat
     let focused: Bool
+    var hidden = false            // its artwork is flying to/from the detail panel
+    var stagger: Double = 0
     let play: () -> Void
     let details: () -> Void
+    var hovered: (Bool) -> Void = { _ in }
     @State private var hover = false
+    @State private var pulse = 0
 
     var body: some View {
         let it = title.item
+        let active = hover || focused
         VStack(alignment: .leading, spacing: 6) {
             Artwork(item: it, meta: title.meta)
                 .frame(width: width, height: width * 9 / 16)
+                .opacity(hidden ? 0 : 1)
                 .overlay(LinearGradient(colors: [.black.opacity(0.7), .clear], startPoint: .bottom, endPoint: .center))
                 .overlay(alignment: .bottomLeading) {
                     Text(title.displayTitle)
@@ -342,16 +475,18 @@ struct CardView: View {
                     if it.fancy { Badges(item: it, max: 2, solid: true).padding(8) }
                 }
                 .overlay(alignment: .topTrailing) {
-                    if allWatched { WatchedTick().padding(8) }
+                    if allWatched { WatchedTick().padding(8).transition(.scale(scale: 0.3).combined(with: .opacity)) }
                 }
+                .animation(.spring(response: 0.4, dampingFraction: 0.55), value: allWatched)
                 .overlay {
                     if hover || focused {
                         ZStack {
                             Color.black.opacity(0.35)
                             HStack(spacing: 8) {
-                                CardAction(label: title.playLabel, icon: "play.fill", primary: true, action: play)
+                                CardAction(label: title.playLabel, icon: "play.fill", primary: true) { pulse += 1; play() }
                                 CardAction(label: "Details", icon: "info.circle", primary: false, action: details)
                             }
+                            .transition(.scale(scale: 0.92).combined(with: .opacity))
                         }
                         .transition(.opacity)
                     }
@@ -360,8 +495,11 @@ struct CardView: View {
                     if it.inProgress { ProgressBar(value: it.progress) }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accent, lineWidth: focused ? 3 : 0))
-                .shadow(color: .black.opacity(hover || focused ? 0.6 : 0), radius: 14, y: 6)
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accent, lineWidth: focused ? 2.5 : 0))
+                .overlay(PlayPulse(trigger: pulse))
+                .modifier(GlossyTilt(active: active && !hidden))
+                .shadow(color: .black.opacity(active ? 0.65 : 0.25), radius: active ? 22 : 8, y: active ? 12 : 4)
+                .opacity(hidden ? 0 : 1)
             HStack {
                 Text(hover || focused ? title.displayTitle : leftText).lineLimit(1)
                     .foregroundStyle(hover || focused ? Color.white : Color.dim)
@@ -373,11 +511,12 @@ struct CardView: View {
             .padding(.horizontal, 2)
         }
         .frame(width: width)
-        .scaleEffect(hover || focused ? 1.045 : 1)
-        .zIndex(hover || focused ? 1 : 0)
-        .animation(.easeOut(duration: 0.15), value: hover || focused)
+        .scaleEffect(active ? 1.05 : 1)
+        .zIndex(active ? 1 : 0)
+        .animation(Motion.snappy, value: active)
         .contentShape(Rectangle())
-        .onHover { hover = $0 }
+        .onHover { hover = $0; hovered($0) }
+        .modifier(StaggerIn(delay: stagger))
     }
 
     private var allWatched: Bool {
@@ -406,9 +545,11 @@ struct ProgressBar: View {
             ZStack(alignment: .leading) {
                 Rectangle().fill(Color.white.opacity(0.22))
                 Rectangle().fill(Color.accent).frame(width: g.size.width * value)
+                    .shadow(color: Color.accent.opacity(0.6), radius: 3)
             }
         }
         .frame(height: 3)
+        .animation(Motion.spring, value: value)
     }
 }
 
@@ -467,59 +608,9 @@ struct Pill: View {
                     in: RoundedRectangle(cornerRadius: 7))
         .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.accent, lineWidth: focused && !primary ? 2 : 0))
         .contentShape(Rectangle())
+        .animation(Motion.snappy, value: hover)
         .onHover { hover = $0 }
-        .onTapGesture(perform: action)
-    }
-}
-
-struct Toast: View {
-    let text: String
-    var body: some View {
-        Text(text).font(.system(size: 14, weight: .medium))
-            .padding(.horizontal, 18).padding(.vertical, 10)
-            .background(Color(white: 0.14), in: RoundedRectangle(cornerRadius: 9))
-            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.white.opacity(0.1)))
-            .shadow(radius: 20)
-    }
-}
-
-// MARK: - Hero
-
-struct HeroView: View {
-    let title: Title
-    let pad: CGFloat
-    let height: CGFloat
-    let play: () -> Void
-    let info: () -> Void
-
-    var body: some View {
-        ZStack(alignment: .bottomLeading) {
-            Artwork(item: title.item, meta: title.meta)
-                .frame(height: height).frame(maxWidth: .infinity).clipped()
-            LinearGradient(stops: [.init(color: Color.bg.opacity(0.94), location: 0), .init(color: Color.bg.opacity(0.55), location: 0.38),
-                                   .init(color: .clear, location: 0.68)], startPoint: .leading, endPoint: .trailing)
-            LinearGradient(stops: [.init(color: Color.bg, location: 0), .init(color: .clear, location: 0.45)], startPoint: .bottom, endPoint: .top)
-            VStack(alignment: .leading, spacing: 14) {
-                if let logo = title.meta?.logoURL {
-                    LogoImage(url: logo).frame(maxWidth: 440, maxHeight: 150, alignment: .bottomLeading)
-                } else {
-                    Text(title.displayTitle).font(.system(size: 58, weight: .bold)).tracking(-1).lineLimit(2)
-                }
-                MetaLine(title: title)
-                if let o = title.meta?.overview {
-                    Text(o).font(.system(size: 15)).foregroundStyle(.white.opacity(0.85)).lineLimit(3)
-                        .frame(maxWidth: 560, alignment: .leading)
-                }
-                HStack(spacing: 10) {
-                    Pill(label: title.playLabel, icon: "play.fill", primary: true, action: play)
-                    Pill(label: "More info", icon: "info.circle", action: info)
-                }
-                .padding(.top, 6)
-            }
-            .padding(.leading, pad)
-            .padding(.bottom, 100)
-        }
-        .frame(height: height)
+        .modifier(Pressable(action: action))
     }
 }
 
@@ -530,12 +621,21 @@ struct DetailView: View {
     let close: () -> Void
     let trash: (Title) -> Void
     var renderWidth: CGFloat? = nil   // offscreen rendering: just the content, no overlay
+    var heroVisible = true             // false while the zoom transition's copy is flying in
+    var onHeroFrame: (CGRect) -> Void = { _ in }
     @Environment(Library.self) private var lib
     @FocusState private var f: Int?   // -1 = primary button, 0... = episodes
     @State private var contentHeight: CGFloat = 700
+    @State private var appeared = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// The panel takes a little of the backdrop's colour.
+    private var ambient: Color { ImageStore.shared.ambient(title.item, title.meta) }
+    private var panelColor: Color { Color.panel.mix(with: ambient, by: 0.09) }
+    private var shown: Bool { appeared || renderWidth != nil }
 
     var body: some View {
-        if let w = renderWidth { content(width: w).frame(width: w).background(Color.panel) } else { overlay }
+        if let w = renderWidth { content(width: w).frame(width: w).background(panelColor) } else { overlay }
     }
 
     private var overlay: some View {
@@ -543,6 +643,9 @@ struct DetailView: View {
             let w = min(1020, geo.size.width - 60)
             ZStack {
                 Color.black.opacity(0.75).onTapGesture(perform: close)
+                // Soft glow of the artwork's colour behind the panel.
+                Ellipse().fill(ambient).frame(width: w * 1.05, height: geo.size.height * 0.8)
+                    .blur(radius: 120).opacity(0.38).allowsHitTesting(false)
                 ScrollView {
                     content(width: w)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
@@ -550,7 +653,7 @@ struct DetailView: View {
                 .scrollIndicators(.hidden)
                 .scrollBounceBehavior(.basedOnSize)
                 .frame(width: w, height: min(contentHeight, geo.size.height - 70))
-                .background(Color.panel)
+                .background(panelColor)
                 .clipShape(RoundedRectangle(cornerRadius: 16))
                 .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.white.opacity(0.08)))
                 .overlay(alignment: .topTrailing) {
@@ -563,6 +666,7 @@ struct DetailView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .onAppear { withAnimation(Motion.spring.delay(0.12 * Motion.slow)) { appeared = true } }
         .onAppear {
             DispatchQueue.main.async { f = title.type == .show ? (title.episodes.firstIndex(of: title.item) ?? 0) : -1 }
         }
@@ -602,6 +706,8 @@ struct DetailView: View {
             .padding(.horizontal, 40)
             .padding(.top, 4)
             .padding(.bottom, 40)
+            .opacity(shown ? 1 : 0)
+            .offset(y: shown || reduceMotion ? 0 : 24)
         }
     }
 
@@ -609,10 +715,14 @@ struct DetailView: View {
     private func hero(_ it: Item, height: CGFloat) -> some View {
         ZStack(alignment: .bottomLeading) {
             Artwork(item: it, meta: title.meta).frame(height: height).frame(maxWidth: .infinity).clipped()
-            LinearGradient(stops: [.init(color: Color.panel, location: 0), .init(color: Color.panel.opacity(0.6), location: 0.25),
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("root")) } action: { onHeroFrame($0) }
+                .opacity(heroVisible ? 1 : 0)
+            LinearGradient(stops: [.init(color: panelColor, location: 0), .init(color: panelColor.opacity(0.6), location: 0.25),
                                    .init(color: .clear, location: 0.6)], startPoint: .bottom, endPoint: .top)
-            LinearGradient(stops: [.init(color: Color.panel.opacity(0.7), location: 0), .init(color: .clear, location: 0.55)],
+                .opacity(shown ? 1 : 0)
+            LinearGradient(stops: [.init(color: panelColor.opacity(0.7), location: 0), .init(color: .clear, location: 0.55)],
                            startPoint: .leading, endPoint: .trailing)
+                .opacity(shown ? 1 : 0)
             VStack(alignment: .leading, spacing: 16) {
                 if let logo = title.meta?.logoURL {
                     LogoImage(url: logo).frame(maxWidth: 400, maxHeight: 120, alignment: .bottomLeading)
@@ -641,6 +751,8 @@ struct DetailView: View {
             }
             .padding(.horizontal, 40)
             .padding(.bottom, 22)
+            .opacity(shown ? 1 : 0)
+            .offset(y: shown || reduceMotion ? 0 : 14)
         }
         .frame(height: height)
     }
@@ -694,6 +806,7 @@ struct DetailView: View {
             VStack(spacing: 6) {
                 ForEach(Array(title.episodes.enumerated()), id: \.element.id) { i, e in
                     EpisodeRow(item: e, meta: title.meta?.episode(e.season, e.episode), focused: f == i)
+                        .modifier(StaggerIn(delay: 0.18 + min(0.5, Double(i) * 0.04)))
                         .focusable().focusEffectDisabled().focused($f, equals: i)
                         .onTapGesture { lib.play(e) }
                         .onKeyPress(.return) { lib.play(e); return .handled }

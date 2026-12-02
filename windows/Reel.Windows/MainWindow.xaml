@@ -1,0 +1,68 @@
+<Window x:Class="ReelWin.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:ReelWin"
+        Title="Reel" Width="1500" Height="940" MinWidth="800" MinHeight="560"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource BgBrush}" Foreground="White"
+        FontFamily="{StaticResource UiFont}" FontSize="13"
+        UseLayoutRounding="True" SnapsToDevicePixels="True">
+    <Grid x:Name="Root">
+        <!-- The page: hero + rows. All arrow-key movement between cards is done in code (MainWindow.Move). -->
+        <local:SmoothScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+            <StackPanel x:Name="Page" KeyboardNavigation.DirectionalNavigation="None" Margin="0,0,0,60">
+                <ContentControl x:Name="HeroHost" Focusable="False" IsTabStop="False" />
+                <TextBlock x:Name="EmptyText" Foreground="{StaticResource DimBrush}" FontSize="14" TextAlignment="Center"
+                           TextWrapping="Wrap" HorizontalAlignment="Center" MaxWidth="640" Visibility="Collapsed" />
+                <StackPanel x:Name="RowsPanel" />
+            </StackPanel>
+        </local:SmoothScrollViewer>
+
+        <!-- Top bar floats over the page. The gradient ignores the mouse so the scroll bar under it still works. -->
+        <Grid x:Name="TopBar" VerticalAlignment="Top">
+            <Border IsHitTestVisible="False">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop Color="#F50B0B0D" Offset="0" />
+                        <GradientStop Color="#000B0B0D" Offset="1" />
+                    </LinearGradientBrush>
+                </Border.Background>
+            </Border>
+            <DockPanel x:Name="TopBarContent" Margin="28,14,28,26" LastChildFill="False">
+                <TextBlock Text="R E E L" FontSize="20" FontWeight="Black" Foreground="{StaticResource AccentBrush}"
+                           VerticalAlignment="Center" Margin="0,0,30,0" AutomationProperties.Name="Reel" />
+                <StackPanel x:Name="Tabs" Orientation="Horizontal" VerticalAlignment="Center" />
+
+                <Button x:Name="SettingsButton" DockPanel.Dock="Right" Style="{StaticResource CircleButton}" Width="34" Height="34"
+                        Background="#12FFFFFF" Margin="10,0,0,0" ToolTip="Settings (Ctrl+,)" AutomationProperties.Name="Settings">
+                    <TextBlock Text="&#xE713;" FontFamily="{StaticResource IconFont}" FontSize="15" />
+                </Button>
+                <Grid DockPanel.Dock="Right" Width="240" VerticalAlignment="Center">
+                    <TextBox x:Name="Search" Padding="30,7,30,7" AutomationProperties.Name="Search" />
+                    <TextBlock Text="&#xE721;" FontFamily="{StaticResource IconFont}" FontSize="13" Foreground="{StaticResource DimBrush}"
+                               VerticalAlignment="Center" Margin="11,0,0,0" IsHitTestVisible="False" />
+                    <TextBlock x:Name="SearchHint" Text="Search" Foreground="{StaticResource DimBrush}" VerticalAlignment="Center"
+                               Margin="33,0,0,0" IsHitTestVisible="False" />
+                    <Border x:Name="SlashHint" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,9,0" Padding="5,0"
+                            BorderBrush="#809A9AA3" BorderThickness="1" CornerRadius="3" IsHitTestVisible="False">
+                        <TextBlock Text="/" FontSize="11" FontWeight="Medium" Foreground="{StaticResource DimBrush}" />
+                    </Border>
+                </Grid>
+                <TextBlock x:Name="ScanningText" DockPanel.Dock="Right" Text="Scanning…" Foreground="{StaticResource DimBrush}"
+                           VerticalAlignment="Center" Margin="0,0,16,0" Visibility="Collapsed" />
+            </DockPanel>
+        </Grid>
+
+        <!-- Toast and Now Playing, bottom centre. -->
+        <StackPanel VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,24">
+            <Border x:Name="ToastBox" Background="#242428" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="9"
+                    Padding="18,10" Margin="0,0,0,12" HorizontalAlignment="Center" Opacity="0" IsHitTestVisible="False">
+                <TextBlock x:Name="ToastText" FontSize="14" FontWeight="Medium" />
+            </Border>
+            <ContentControl x:Name="NowPlayingHost" Focusable="False" IsTabStop="False" Visibility="Collapsed" />
+        </StackPanel>
+
+        <ContentControl x:Name="DetailHost" Focusable="False" IsTabStop="False" />
+        <ContentControl x:Name="ConfirmHost" Focusable="False" IsTabStop="False" />
+    </Grid>
+</Window>

@@ -118,7 +118,17 @@ final class Player {
         try? p.run()
         for _ in 0..<60 {
             try? await Task.sleep(for: .milliseconds(250))
-            if FileManager.default.fileExists(atPath: sockPath), attach() { return }
+            if FileManager.default.fileExists(atPath: sockPath), attach() {
+                // The first file usually finishes loading before the socket connects, so its `file-loaded`
+                // event is missed: apply its tracks (and a from-start seek) now. Mirrors core/Reel.Core/Player.cs.
+                socket?.send(["get_property", "path"]) { [weak self] r in
+                    guard let self, let path = r["data"] as? String, let item = lib?.item(atPath: path), let lib else { return }
+                    current = item
+                    if seekToStart { socket?.send(["seek", 0, "absolute"]); seekToStart = false }
+                    applyTracks(lib.trackChoice(item))
+                }
+                return
+            }
         }
     }
 
@@ -215,7 +225,7 @@ final class Player {
         finishedID = cur.id
         lib?.setWatched([cur], true)
         if Player.autoplayNext, cur.kind == .episode, let next = lib?.episode(after: cur) {
-            lib?.showToast("Up next: \(next.title) \(next.epLabel)")
+            lib?.showToast("Up next: \(next.title) \(next.epLabel)", item: next)
             Task { await play(next, fromStart: false) }
         }
     }

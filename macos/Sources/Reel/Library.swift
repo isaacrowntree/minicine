@@ -72,6 +72,7 @@ final class Library {
     private(set) var scanning = false
     private(set) var loaded = false
     var toast: String?
+    var toastItem: Item?
     var roots: [URL] {
         didSet {
             UserDefaults.standard.set(roots.map(\.path), forKey: "roots")
@@ -304,7 +305,7 @@ final class Library {
 
     func play(_ item: Item, fromStart: Bool = false) {
         markPlayed(item)
-        showToast("Opening \(item.kind == .episode ? "\(item.title) \(item.epLabel)" : item.title) in IINA")
+        showToast("Opening \(item.kind == .episode ? "\(item.title) \(item.epLabel)" : item.title) in IINA", item: item)
         Task { await player.play(item, fromStart: fromStart) }
     }
 
@@ -414,8 +415,9 @@ final class Library {
 
     func reveal(_ item: Item) { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
 
-    func showToast(_ s: String) {
+    func showToast(_ s: String, item: Item? = nil) {
         toast = s
+        toastItem = item
         toastTask?.cancel()
         toastTask = Task { try? await Task.sleep(for: .seconds(2.4)); if !Task.isCancelled { toast = nil } }
     }

@@ -105,3 +105,25 @@ enum DetailRenderer {
         exit(0)
     }
 }
+
+/// REEL_DEMO=1: plays a scripted tour of the UI's motion (for recordings). Never touches the real mouse or keyboard.
+enum Demo {
+    static let note = Notification.Name("reel.demo")
+    enum Step { case focus(Int, Int), pointer(CGPoint?), open(Int, Int), close, tab(Tab), hero(Int), markWatched(Int, Int) }
+
+    @MainActor static func startIfAsked() {
+        guard ProcessInfo.processInfo.environment["REEL_DEMO"] == "1" else { return }
+        let k = Motion.slow
+        let steps: [(Double, Step)] = [
+            (4, .focus(1, 1)), (1.2, .pointer(CGPoint(x: 0.15, y: 0.2))), (0.9, .pointer(CGPoint(x: 0.85, y: 0.3))),
+            (0.9, .pointer(CGPoint(x: 0.7, y: 0.85))), (0.9, .pointer(nil)), (0.6, .open(1, 1)), (2.2 * k, .close),
+            (1.6 * k, .hero(1)), (1.4 * k, .hero(2)), (1.4 * k, .tab(.movie)), (1.2 * k, .tab(.show)), (1.2 * k, .tab(.home)),
+        ]
+        Task { @MainActor in
+            for (wait, step) in steps {
+                try? await Task.sleep(for: .seconds(wait))
+                NotificationCenter.default.post(name: note, object: step)
+            }
+        }
+    }
+}

@@ -55,6 +55,8 @@ struct NowPlayingBar: View {
                     .clipShape(RoundedRectangle(cornerRadius: 5))
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
+                        Image(systemName: "waveform").font(.system(size: 11, weight: .bold)).foregroundStyle(Color.accent)
+                            .symbolEffect(.variableColor.iterative.dimInactiveLayers, isActive: !p.paused)
                         Text("NOW PLAYING").font(.system(size: 10, weight: .bold)).tracking(1).foregroundStyle(Color.accent)
                         Spacer()
                         Text("\(clock(scrub ?? p.position)) / \(clock(p.duration))")
@@ -82,8 +84,8 @@ struct NowPlayingBar: View {
                 }
             }
             .padding(.horizontal, 14).padding(.vertical, 10)
-            .background(Color(white: 0.11).opacity(0.96), in: RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.white.opacity(0.1)))
+            .glass(in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.white.opacity(0.1)))
             .shadow(color: .black.opacity(0.6), radius: 24, y: 8)
         }
     }
@@ -101,8 +103,9 @@ struct RemoteButton: View {
             .frame(width: big ? 40 : 32, height: big ? 40 : 32)
             .background(Color.white.opacity(hover ? 0.14 : (big ? 0.08 : 0)), in: Circle())
             .contentShape(Circle())
+            .animation(Motion.snappy, value: hover)
             .onHover { hover = $0 }
-            .onTapGesture(perform: action)
+            .modifier(Pressable(action: action))
             .help(help)
     }
 }

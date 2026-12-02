@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Reel for Windows: WPF shell over core/Reel.Core. Builds on Linux/macOS too (EnableWindowsTargeting), see ../README.md. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>ReelWin</RootNamespace>
+    <AssemblyName>Reel</AssemblyName>
+    <Product>Reel</Product>
+    <AssemblyTitle>Reel</AssemblyTitle>
+    <Description>Poster-wall browser for local video folders</Description>
+    <Version>1.0.0</Version>
+    <ApplicationIcon>Assets\Reel.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\core\Reel.Core\Reel.Core.csproj" />
+    <Resource Include="Assets\Reel.ico" />
+  </ItemGroup>
+</Project>

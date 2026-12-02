@@ -1,0 +1,68 @@
+# Reel
+
+A poster-wall browser for the videos already on your computer, for macOS, Windows and Linux. Point it at your Downloads folder and it shows your films and shows the way a streaming service does: backdrops, title logos, descriptions, episode lists, progress bars and a Continue watching row. Press Play and the file opens in a proper video player (IINA on the Mac, mpv elsewhere), so 10-bit, HEVC, HDR, Dolby Vision and MKV files just play. **MIT licensed.**
+
+![Reel's home screen: a banner for Pioneer One with its title logo, a Resume S1 · E3 button, and rows of film and show cards with progress bars](docs/screenshots/macos-home.png)
+
+<sub>Screenshots use a demo library of placeholder files named after public-domain and freely licensed films (`docs/demo/make-demo-library.sh`).</sub>
+
+## What it does
+
+- **Finds and names your videos.** Release-style names such as `Show.Name.S01E05.1080p.WEB.x265.mkv` or `[Group] Show Name - 05 [1080p].mkv` become "Show Name · S1 · E5", grouped into shows. Films get their title and year. Phone clips and screen recordings go to "Other videos".
+- **Artwork and descriptions without an account.** Titles are looked up on [Cinemeta](https://v3-cinemeta.strem.io) (free, no API key): backdrops, title logos, ratings, cast, and episode names and descriptions. Only titles are sent; files never leave your computer. A file whose year doesn't match a result gets a frame from the video instead of someone else's poster.
+- **Reads what's actually in each file** with ffprobe: 4K, HDR10, HLG, Dolby Vision, 10-bit, 5.1/7.1, and every audio and subtitle track.
+- **Picks your audio and subtitles.** Anime plays in Japanese with the full English subtitles, even when the file defaults to the English dub or to a "Signs & Songs" track. Other non-English films get full English subtitles. Change either on a title's page (or in the player while it plays) and Reel uses your choice for every file with the same set of tracks, which in practice means the rest of that release or series.
+- **Works with the player instead of around it.** Reel talks to the player over mpv's control socket: one player window is reused, progress bars move while you watch, a title is marked watched at 92% or at the end, the next episode starts automatically, and a Now Playing bar in Reel can pause, seek or skip.
+- **Tidies up.** Right-click to mark something watched, show it in the file manager, or move it (and its release folder) to the Trash.
+
+| A show | A film |
+|---|---|
+| ![Pioneer One's page: logo, Continue S1 · E3, cast and genres, audio and subtitle pickers, and a list of six episodes with names, descriptions and watched ticks](docs/screenshots/macos-show.png) | ![Night of the Living Dead's page: logo, 4K HDR10 10-bit 5.1 badges, description, cast, director, audio and subtitle pickers](docs/screenshots/macos-film.png) |
+
+## Platforms
+
+| | UI | Player | Prebuilt download |
+|---|---|---|---|
+| **macOS** 15+ | SwiftUI (`macos/`) | [IINA](https://iina.io) | Not yet: build it yourself (below). An unsigned app would be blocked by Gatekeeper. |
+| **Windows** 10/11 | WPF (`windows/`) | [mpv.net](https://github.com/mpvnet-player/mpv.net) or [mpv](https://mpv.io) | [Releases](https://github.com/isaacrowntree/reel/releases) (unsigned: SmartScreen asks once) |
+| **Linux** | GTK 4 + libadwaita (`linux/`) | [mpv](https://mpv.io) | [Releases](https://github.com/isaacrowntree/reel/releases) |
+
+The Windows and Linux apps share one C# library (`core/`) for scanning, naming, track choice, artwork and player control. It mirrors the Swift code in `macos/`, and the tests check that both pick the same tracks for the same files.
+
+All three need **ffmpeg** (for ffprobe and thumbnails) and an mpv-based player.
+
+## Building
+
+### macOS
+
+```sh
+brew install ffmpeg mpv && brew install --cask iina
+macos/build.sh install        # builds Reel.app into ~/Applications
+```
+
+Needs Xcode 16 or later (Swift 6). mpv is used for HDR-correct thumbnails; IINA plays.
+
+### Windows and Linux, with Docker (any OS)
+
+```sh
+docker build -t reel-build docker/
+docker run --rm -v "$PWD:/src" -v reel-nuget:/root/.nuget reel-build ./docker/build.sh
+```
+
+Results land in `dist/`. See [`windows/README.md`](windows/README.md) and [`linux/README.md`](linux/README.md) for building without Docker, runtime packages and where data is kept.
+
+## Tests
+
+```sh
+tests/run.sh
+```
+
+Generates small test videos whose audio and subtitle layouts copy common release patterns (dub-first anime, "Signs" before "Dialogue", unlabelled audio, many subtitle languages), then checks that the shared core and, on a Mac, the macOS app make exactly the picks in [`tests/expected-picks.txt`](tests/expected-picks.txt). It also runs the core's unit tests (name parsing, track rules, artwork matching). Needs Docker or a .NET 10 SDK, plus ffmpeg.
+
+## Privacy
+
+Reel sends titles (never files, paths or anything else) to Cinemeta for artwork. Everything else stays on your computer: the library cache, thumbnails, what you've watched and your track choices. There are no accounts, analytics or telemetry.
+
+## Credits
+
+[IINA](https://iina.io) and [mpv](https://mpv.io) do the playing, [FFmpeg](https://ffmpeg.org) reads the files, and [Cinemeta](https://v3-cinemeta.strem.io) with [metahub](https://images.metahub.space) provides artwork and descriptions.
