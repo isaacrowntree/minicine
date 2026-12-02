@@ -29,8 +29,11 @@ struct Track: Codable, Hashable, Sendable, Identifiable {
     static let langNames = ["jpn": "Japanese", "ja": "Japanese", "eng": "English", "en": "English", "spa": "Spanish", "es": "Spanish",
                             "fre": "French", "fra": "French", "ger": "German", "deu": "German", "ita": "Italian", "por": "Portuguese",
                             "kor": "Korean", "chi": "Chinese", "zho": "Chinese", "hin": "Hindi", "tam": "Tamil", "tel": "Telugu",
-                            "rus": "Russian", "ara": "Arabic", "und": "Unknown language"]
-    var language: String { lang.isEmpty ? "Unknown language" : Track.langNames[lang.lowercased()] ?? lang.uppercased() }
+                            "rus": "Russian", "ara": "Arabic"]
+    var language: String {
+        if lang.isEmpty || lang.lowercased() == "und" { return type == "audio" ? "Original audio" : "Unlabelled" }
+        return Track.langNames[lang.lowercased()] ?? lang.uppercased()
+    }
     var isJapanese: Bool { ["jpn", "ja", "jp"].contains(lang.lowercased()) || title.lowercased().contains("japanese") }
     var isEnglish: Bool { ["eng", "en"].contains(lang.lowercased()) || title.lowercased().contains("english") }
     var label: String {
@@ -68,9 +71,25 @@ struct Meta: Codable, Hashable, Sendable {
     var tmdbTitle: String?
     var year: Int?
     var genres: [String]?
+    var cast: [String]?
+    var director: [String]?
+    var episodes: [EpisodeMeta]?
+    var version: Int?          // bump Library.metaVersion to refetch older entries
+
+    func episode(_ season: Int?, _ number: Int?) -> EpisodeMeta? {
+        episodes?.first { $0.season == (season ?? 1) && $0.episode == number }
+    }
 
     var backdropURL: URL? { backdrop.map { Paths.art.appending(path: $0) } }
     var logoURL: URL? { logo.map { Paths.art.appending(path: $0) } }
+}
+
+struct EpisodeMeta: Codable, Hashable, Sendable {
+    var season: Int
+    var episode: Int
+    var name: String
+    var overview: String?
+    var still: String?        // official episode image (remote URL)
 }
 
 struct Item: Identifiable, Hashable, Sendable {

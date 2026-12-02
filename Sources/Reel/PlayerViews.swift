@@ -118,10 +118,8 @@ struct TrackPanel: View {
         let audio = c.audio ?? item.audioTracks.first(where: \.isDefault) ?? item.audioTracks.first
         let sub: Track? = c.subOff ? nil : (c.sub ?? (c.source == .fileDefault ? item.subTracks.first(where: \.isDefault) : nil))
         let sameCount = lib.items.filter { $0.trackSignature == item.trackSignature }.count
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                Text(isShow ? "TRACKS · \(item.epLabel)" : "TRACKS").font(.system(size: 11, weight: .bold)).tracking(1).foregroundStyle(Color.dim)
-                    .frame(width: 110, alignment: .leading)
                 picker("Audio", icon: "speaker.wave.2.fill", tracks: item.audioTracks, selected: audio, allowOff: false) { t in
                     save(audio: t, sub: sub, subOff: sub == nil && c.subOff)
                 }
@@ -129,25 +127,26 @@ struct TrackPanel: View {
                     save(audio: audio, sub: t, subOff: t == nil)
                 }
             }
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 Image(systemName: icon(c.source)).foregroundStyle(c.source == .unsure ? Color.yellow : Color.accent)
-                Text(c.source == .fileDefault ? "Using the file’s own default tracks." : c.note)
-                    .foregroundStyle(c.source == .unsure ? Color.yellow : Color.dim)
+                Text(status(c, sameCount: sameCount)).foregroundStyle(c.source == .unsure ? Color.yellow : Color.dim)
                 if c.source == .pattern || c.source == .show {
-                    if c.source == .pattern && sameCount > 1 {
-                        Text("Applies to \(sameCount) files with this pattern.").foregroundStyle(Color.dim)
-                    }
-                    Text("Reset").foregroundStyle(Color.accent).underline().onTapGesture { lib.clearTrackRule(item); apply() }
-                } else if c.source != .unsure {
-                    Text("Change either one and Reel will use your choice for this track pattern from now on.")
-                        .foregroundStyle(Color.dim.opacity(0.7))
+                    Text("Reset").foregroundStyle(Color.accent).onTapGesture { lib.clearTrackRule(item); apply() }
                 }
             }
             .font(.system(size: 12))
+            .help("Changing audio or subtitles here (or in IINA while it plays) sets them for every file with the same set of tracks.")
         }
-        .padding(14)
-        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(c.source == .unsure ? Color.yellow.opacity(0.5) : Color.white.opacity(0.06)))
+    }
+
+    private func status(_ c: TrackChoice, sameCount: Int) -> String {
+        switch c.source {
+        case .fileDefault: return "File defaults"
+        case .auto: return c.note
+        case .unsure: return c.note
+        case .pattern: return sameCount > 1 ? "Your choice · used for \(sameCount) files with these tracks" : "Your choice · used for files with these tracks"
+        case .show: return "Your choice for this show"
+        }
     }
 
     private func save(audio: Track?, sub: Track?, subOff: Bool) {
@@ -190,13 +189,15 @@ struct TrackPanel: View {
         } label: {
             HStack(spacing: 7) {
                 Image(systemName: icon).foregroundStyle(Color.dim)
+                Text(name).foregroundStyle(Color.dim)
                 Text(selected.map { short($0, among: tracks) } ?? "Off")
                     .lineLimit(1)
                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(Color.dim)
             }
             .font(.system(size: 13, weight: .medium))
-            .padding(.horizontal, 11).padding(.vertical, 7)
-            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 7))
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.white.opacity(0.08)))
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
         .disabled(tracks.isEmpty)

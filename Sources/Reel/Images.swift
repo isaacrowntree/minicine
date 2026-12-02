@@ -42,6 +42,26 @@ final class ImageStore {
     @ObservationIgnored private var loading: Set<String> = []
     @ObservationIgnored private let gate = AsyncSemaphore(2)
 
+    /// Where a downloaded remote image (episode still) is cached.
+    nonisolated static func cacheFile(for remote: URL) -> URL { Paths.art.appending(path: "still-\(md5(remote.absoluteString).prefix(16)).jpg") }
+
+    func loadRemote(_ remote: URL) async {
+        let key = "remote:" + remote.absoluteString
+        if images[key] != nil || loading.contains(key) { return }
+        loading.insert(key)
+        defer { loading.remove(key) }
+        let file = ImageStore.cacheFile(for: remote)
+        if !FileManager.default.fileExists(atPath: file.path) {
+            guard let (d, r) = try? await URLSession.shared.data(from: remote), (r as? HTTPURLResponse)?.statusCode == 200,
+                  NSImage(data: d) != nil else { return }
+            try? d.write(to: file)
+        }
+        if let img = await Task.detached(operation: { NSImage(contentsOf: file) }).value { images[key] = img }
+    }
+
+    /// Synchronous preload from disk (offscreen rendering only).
+    func preload(key: String, file: URL) { if let img = NSImage(contentsOf: file) { images[key] = img } }
+
     func load(key: String, item: Item?, file: URL?) async {
         if images[key] != nil || loading.contains(key) { return }
         loading.insert(key)
@@ -89,5 +109,22 @@ struct LogoImage: View {
             else { Color.clear }
         }
         .task(id: url) { await store.load(key: "logo:" + url.path, item: nil, file: url) }
+    }
+}
+
+/// Official episode still if Cinemeta has one, else a frame from the file.
+struct EpisodeImage: View {
+    let item: Item
+    let still: URL?
+    private var store: ImageStore { .shared }
+    var body: some View {
+        if let still {
+            Color.panel
+                .overlay { if let img = store.images["remote:" + still.absoluteString] { Image(nsImage: img).resizable().scaledToFill() } }
+                .clipped()
+                .task(id: still) { await store.loadRemote(still) }
+        } else {
+            Artwork(item: item, preferFrame: true)
+        }
     }
 }

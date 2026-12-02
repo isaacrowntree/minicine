@@ -70,7 +70,7 @@ enum TrackPicker {
         }
         let audio = A.first(where: \.isDefault) ?? A.first
         guard let audio, !audio.isEnglish, let sub else { return TrackChoice(source: .fileDefault, note: "") }
-        let lang = audio.lang.isEmpty || audio.lang.lowercased() == "und" ? "Unlabelled" : audio.language
+        let lang = audio.lang.isEmpty || audio.lang.lowercased() == "und" ? "Original" : audio.language
         return TrackChoice(audio: nil, sub: sub, source: .auto, note: "\(lang) audio, full English subtitles")
     }
 

@@ -462,7 +462,8 @@ final class Library {
         var seen = Set<String>()
         for it in items where it.kind != .video {
             let k = it.metaKey
-            if seen.contains(k) || cache.meta.keys.contains(k) { continue }
+            if seen.contains(k) { continue }
+            if let existing = cache.meta[k], (existing?.version ?? 0) >= Library.metaVersion || existing == nil { continue }
             seen.insert(k)
             do {
                 let m = try await Library.cinemeta(title: it.title, year: it.year, series: it.kind == .episode, name: String(md5(k).prefix(12)))
@@ -474,6 +475,8 @@ final class Library {
             }
         }
     }
+
+    nonisolated static let metaVersion = 3
 
     nonisolated static func cinemeta(title: String, year: Int?, series: Bool, name: String) async throws -> Meta? {
         let type = series ? "series" : "movie"
@@ -491,6 +494,19 @@ final class Library {
         m.overview = detail["description"] as? String
         m.rating = Double(detail["imdbRating"] as? String ?? "")
         m.genres = detail["genres"] as? [String] ?? detail["genre"] as? [String]
+        m.cast = detail["cast"] as? [String]
+        m.director = detail["director"] as? [String]
+        m.version = metaVersion
+        func int(_ v: Any?) -> Int? { (v as? Int) ?? Int(v as? String ?? "") }
+        if series, let videos = detail["videos"] as? [[String: Any]] {
+            m.episodes = videos.compactMap { v in
+                guard let s = int(v["season"]), let e = int(v["episode"] ?? v["number"]), s > 0 else { return nil }
+                let name = (v["name"] as? String ?? v["title"] as? String ?? "").trimmed
+                let ov = (v["overview"] as? String ?? v["description"] as? String)?.trimmed
+                return EpisodeMeta(season: s, episode: e, name: name, overview: ov?.isEmpty == false ? ov : nil,
+                                   still: v["thumbnail"] as? String)
+            }
+        }
         m.backdrop = await saveImage("https://images.metahub.space/background/large/\(imdb)/img", "\(name)-b.jpg")
         m.poster = await saveImage("https://images.metahub.space/poster/medium/\(imdb)/img", "\(name)-p.jpg")
         m.logo = await saveImage("https://images.metahub.space/logo/medium/\(imdb)/img", "\(name)-l.png")

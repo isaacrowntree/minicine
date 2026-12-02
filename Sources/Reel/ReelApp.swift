@@ -5,7 +5,10 @@ struct ReelApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
     @State private var lib = Library()
 
-    init() { Diagnostics.dumpTracksIfAsked() }
+    init() {
+        Diagnostics.dumpTracksIfAsked()
+        DetailRenderer.runIfAsked()
+    }
 
     var body: some Scene {
         Window("Reel", id: "main") {

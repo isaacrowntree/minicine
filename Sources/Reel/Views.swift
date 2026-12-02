@@ -416,7 +416,7 @@ struct MetaLine: View {
     var body: some View {
         HStack(spacing: 10) {
             if let y = title.displayYear { Text(String(y)) }
-            if full, let r = title.meta?.rating { Text("★ \(String(format: "%.1f", r))") }
+            if let r = title.meta?.rating, r > 0 { Text("★ \(String(format: "%.1f", r))") }
             if title.type == .show { Text("\(title.episodes.count) episode\(title.episodes.count == 1 ? "" : "s")") }
             else { Text(formatDuration(title.item.probe.duration)) }
             Badges(item: title.item)
@@ -508,85 +508,47 @@ struct DetailView: View {
     let title: Title
     let close: () -> Void
     let trash: (Title) -> Void
+    var renderWidth: CGFloat? = nil   // offscreen rendering: just the content, no overlay
     @Environment(Library.self) private var lib
     @FocusState private var f: Int?   // -1 = primary button, 0... = episodes
+    @State private var contentHeight: CGFloat = 700
 
     var body: some View {
-        let it = title.item
-        ZStack {
-            Color.black.opacity(0.72).onTapGesture(perform: close)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    ZStack(alignment: .bottomLeading) {
-                        Artwork(item: it, meta: title.meta).frame(height: 460).frame(maxWidth: .infinity).clipped()
-                        LinearGradient(stops: [.init(color: Color.panel, location: 0), .init(color: .clear, location: 0.55)],
-                                       startPoint: .bottom, endPoint: .top)
-                        VStack(alignment: .leading, spacing: 16) {
-                            if let logo = title.meta?.logoURL {
-                                LogoImage(url: logo).frame(maxWidth: 380, maxHeight: 130, alignment: .bottomLeading)
-                            } else {
-                                Text(title.displayTitle).font(.system(size: 40, weight: .bold)).lineLimit(2)
-                            }
-                            HStack(spacing: 10) {
-                                Pill(label: title.playLabel, icon: "play.fill", primary: true, focused: f == -1) { lib.play(it) }
-                                    .focusable().focusEffectDisabled().focused($f, equals: -1)
-                                    .onKeyPress(.return) { lib.play(it); return .handled }
-                                if it.inProgress {
-                                    Pill(label: "From the start", icon: "arrow.counterclockwise") { lib.play(it, fromStart: true) }
-                                }
-                                Pill(label: "Show in Finder", icon: "folder") { lib.reveal(it) }
-                                Menu {
-                                    TitleMenu(title: title, info: nil, trash: { trash(title) })
-                                } label: {
-                                    Image(systemName: "ellipsis").font(.system(size: 15, weight: .bold)).frame(width: 40, height: 40)
-                                        .background(Color.white.opacity(0.15), in: RoundedRectangle(cornerRadius: 7))
-                                }
-                                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                            }
-                        }
-                        .padding(36)
-                    }
-                    .overlay(alignment: .topTrailing) {
-                        Image(systemName: "xmark").font(.system(size: 14, weight: .bold))
-                            .frame(width: 34, height: 34).background(Color.black.opacity(0.7), in: Circle())
-                            .contentShape(Circle()).onTapGesture(perform: close).padding(16)
-                    }
+        if let w = renderWidth { content(width: w).frame(width: w).background(Color.panel) } else { overlay }
+    }
 
-                    VStack(alignment: .leading, spacing: 16) {
-                        MetaLine(title: title, full: true)
-                        if let o = title.meta?.overview {
-                            Text(o).font(.system(size: 15)).foregroundStyle(.white.opacity(0.85)).frame(maxWidth: 680, alignment: .leading)
-                        }
-                        if it.audioTracks.count > 1 || it.subTracks.count > 0 {
-                            TrackPanel(item: it, isShow: title.type == .show)
-                        }
-                        if title.type != .show {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text(it.techLine)
-                                Text(it.url.path.replacingOccurrences(of: Paths.home.path, with: "~"))
-                                    .font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
-                            }
-                            .font(.system(size: 13)).foregroundStyle(Color.dim)
-                        }
-                        if title.type == .show { episodes }
-                    }
-                    .padding(.horizontal, 36).padding(.bottom, 36)
+    private var overlay: some View {
+        GeometryReader { geo in
+            let w = min(1020, geo.size.width - 60)
+            ZStack {
+                Color.black.opacity(0.75).onTapGesture(perform: close)
+                ScrollView {
+                    content(width: w)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
                 }
+                .scrollIndicators(.hidden)
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(width: w, height: min(contentHeight, geo.size.height - 70))
+                .background(Color.panel)
+                .clipShape(RoundedRectangle(cornerRadius: 16))
+                .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.white.opacity(0.08)))
+                .overlay(alignment: .topTrailing) {
+                    Image(systemName: "xmark").font(.system(size: 13, weight: .bold))
+                        .frame(width: 34, height: 34).background(Color.black.opacity(0.65), in: Circle())
+                        .contentShape(Circle()).onTapGesture(perform: close).padding(14)
+                        .help("Close (Esc)")
+                }
+                .shadow(color: .black.opacity(0.8), radius: 50, y: 20)
             }
-            .scrollIndicators(.hidden)
-            .frame(maxWidth: 980)
-            .background(Color.panel)
-            .clipShape(RoundedRectangle(cornerRadius: 14))
-            .shadow(color: .black, radius: 40)
-            .padding(.vertical, 36).padding(.horizontal, 30)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .onAppear {
-            DispatchQueue.main.async { f = title.type == .show ? (title.episodes.firstIndex(of: it) ?? 0) : -1 }
+            DispatchQueue.main.async { f = title.type == .show ? (title.episodes.firstIndex(of: title.item) ?? 0) : -1 }
         }
         .onMoveCommand { d in
             let n = title.type == .show ? title.episodes.count : 0
             switch d {
-            case .down: f = min(n - 1, (f ?? -1) + 1) < 0 ? -1 : min(n - 1, (f ?? -1) + 1)
+            case .down: f = n == 0 ? -1 : min(n - 1, (f ?? -1) + 1)
             case .up: f = max(-1, (f ?? 0) - 1)
             default: break
             }
@@ -594,54 +556,193 @@ struct DetailView: View {
         .onExitCommand(perform: close)
     }
 
-    private var episodes: some View {
-        VStack(spacing: 0) {
-            Divider().overlay(Color.white.opacity(0.08))
-            ForEach(Array(title.episodes.enumerated()), id: \.element.id) { i, e in
-                EpisodeRow(item: e, focused: f == i)
-                    .focusable().focusEffectDisabled().focused($f, equals: i)
-                    .onTapGesture { lib.play(e) }
-                    .contextMenu {
-                        Button("Play") { lib.play(e) }
-                        if e.inProgress { Button("Play from the Start") { lib.play(e, fromStart: true) } }
-                        Button(e.watched ? "Mark as Unwatched" : "Mark as Watched") { lib.setWatched([e], !e.watched) }
-                        Divider()
-                        Button("Show in Finder") { lib.reveal(e) }
+    private func content(width: CGFloat) -> some View {
+        let it = title.item
+        return VStack(alignment: .leading, spacing: 0) {
+            hero(it, height: width * 0.48)
+            VStack(alignment: .leading, spacing: 30) {
+                HStack(alignment: .top, spacing: 48) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        MetaLine(title: title, full: false)
+                        if let o = title.meta?.overview {
+                            Text(o).font(.system(size: 16)).lineSpacing(3).foregroundStyle(.white.opacity(0.88))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        if it.inProgress { resumeLine(it) }
+                        if it.audioTracks.count > 1 || !it.subTracks.isEmpty {
+                            TrackPanel(item: it, isShow: title.type == .show).padding(.top, 8)
+                        }
                     }
-                    .onKeyPress(.return) { lib.play(e); return .handled }
-                Divider().overlay(Color.white.opacity(0.08))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    facts(it).frame(width: 270, alignment: .leading)
+                }
+                if title.type == .show { episodes }
+            }
+            .padding(.horizontal, 40)
+            .padding(.top, 4)
+            .padding(.bottom, 40)
+        }
+    }
+
+    // Artwork, logo, and the two things you came here to do.
+    private func hero(_ it: Item, height: CGFloat) -> some View {
+        ZStack(alignment: .bottomLeading) {
+            Artwork(item: it, meta: title.meta).frame(height: height).frame(maxWidth: .infinity).clipped()
+            LinearGradient(stops: [.init(color: Color.panel, location: 0), .init(color: Color.panel.opacity(0.6), location: 0.25),
+                                   .init(color: .clear, location: 0.6)], startPoint: .bottom, endPoint: .top)
+            LinearGradient(stops: [.init(color: Color.panel.opacity(0.7), location: 0), .init(color: .clear, location: 0.55)],
+                           startPoint: .leading, endPoint: .trailing)
+            VStack(alignment: .leading, spacing: 16) {
+                if let logo = title.meta?.logoURL {
+                    LogoImage(url: logo).frame(maxWidth: 400, maxHeight: 120, alignment: .bottomLeading)
+                } else {
+                    Text(title.displayTitle).font(.system(size: 42, weight: .bold)).tracking(-0.5).lineLimit(2)
+                }
+                if title.type == .show {
+                    Text(episodeHeadline(it)).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
+                }
+                HStack(spacing: 10) {
+                    Pill(label: title.playLabel, icon: "play.fill", primary: true, focused: f == -1) { lib.play(it) }
+                        .focusable().focusEffectDisabled().focused($f, equals: -1)
+                        .onKeyPress(.return) { lib.play(it); return .handled }
+                    if it.inProgress {
+                        Pill(label: "From the start", icon: "arrow.counterclockwise") { lib.play(it, fromStart: true) }
+                    }
+                    Menu {
+                        TitleMenu(title: title, info: nil, trash: { trash(title) })
+                    } label: {
+                        Image(systemName: "ellipsis").font(.system(size: 15, weight: .bold)).frame(width: 42, height: 42)
+                            .background(Color.white.opacity(0.15), in: Circle())
+                    }
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                    .help("More")
+                }
+            }
+            .padding(.horizontal, 40)
+            .padding(.bottom, 22)
+        }
+        .frame(height: height)
+    }
+
+    private func episodeHeadline(_ it: Item) -> String {
+        let name = title.meta?.episode(it.season, it.episode)?.name
+        let lead = it.inProgress ? "Continue" : title.played != nil ? "Up next" : "Start with"
+        return "\(lead)  ·  \(it.epLabel)" + (name.map { "  ·  \($0)" } ?? "")
+    }
+
+    private func resumeLine(_ it: Item) -> some View {
+        HStack(spacing: 12) {
+            ProgressBar(value: it.progress).frame(width: 160).clipShape(Capsule())
+            Text("\(clock(it.resume)) of \(clock(it.probe.duration)) · \(formatDuration(it.probe.duration - it.resume)) left")
+                .font(.system(size: 13).monospacedDigit()).foregroundStyle(Color.dim)
+        }
+    }
+
+    // Right-hand column of plain facts.
+    private func facts(_ it: Item) -> some View {
+        let audio = it.audioTracks.first
+        let video = ([it.res == "4K" ? "4K" : "\(it.probe.height)p", it.probe.hdr == "DV" ? "Dolby Vision" : it.probe.hdr]
+            .filter { !$0.isEmpty } + ["\(it.probe.bitDepth)-bit \(it.codecName)"]).joined(separator: " · ")
+        return VStack(alignment: .leading, spacing: 11) {
+            if let c = title.meta?.cast, !c.isEmpty { Fact(label: "Cast", value: c.prefix(3).joined(separator: ", ")) }
+            if let d = title.meta?.director, !d.isEmpty { Fact(label: "Director", value: d.prefix(2).joined(separator: ", ")) }
+            if let g = title.meta?.genres, !g.isEmpty { Fact(label: "Genres", value: g.prefix(3).joined(separator: ", ")) }
+            Fact(label: "Video", value: video)
+            if let a = audio, it.audioTracks.count == 1 && it.subTracks.isEmpty {
+                Fact(label: "Audio", value: "\(a.language) \(a.channels >= 6 ? (a.channels >= 8 ? "7.1" : "5.1") : "stereo")")
+            }
+            if title.type == .show {
+                let w = title.episodes.filter(\.watched).count
+                Fact(label: "In your library", value: "\(title.episodes.count) episode\(title.episodes.count == 1 ? "" : "s")" + (w > 0 ? " · \(w) watched" : ""))
+            } else {
+                Fact(label: "File", value: "\(it.url.pathExtension.uppercased()) · \(ByteCountFormatter.string(fromByteCount: it.size, countStyle: .file))",
+                     link: ("Show in Finder", { lib.reveal(it) }))
             }
         }
-        .padding(.top, 6)
+    }
+
+    private var episodes: some View {
+        let seasons = Set(title.episodes.compactMap(\.season))
+        let summary = seasons.count > 1 ? "\(seasons.count) seasons · \(title.episodes.count) episodes"
+            : "Season \(seasons.first ?? 1) · \(title.episodes.count) episode\(title.episodes.count == 1 ? "" : "s")"
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text("Episodes").font(.system(size: 20, weight: .semibold))
+                Text(summary).font(.system(size: 13)).foregroundStyle(Color.dim)
+            }
+            VStack(spacing: 6) {
+                ForEach(Array(title.episodes.enumerated()), id: \.element.id) { i, e in
+                    EpisodeRow(item: e, meta: title.meta?.episode(e.season, e.episode), focused: f == i)
+                        .focusable().focusEffectDisabled().focused($f, equals: i)
+                        .onTapGesture { lib.play(e) }
+                        .onKeyPress(.return) { lib.play(e); return .handled }
+                        .contextMenu {
+                            Button("Play") { lib.play(e) }
+                            if e.inProgress { Button("Play from the Start") { lib.play(e, fromStart: true) } }
+                            Button(e.watched ? "Mark as Unwatched" : "Mark as Watched") { lib.setWatched([e], !e.watched) }
+                            Divider()
+                            Button("Show in Finder") { lib.reveal(e) }
+                        }
+                }
+            }
+        }
+    }
+}
+
+struct Fact: View {
+    let label: String
+    let value: String
+    var link: (String, () -> Void)? = nil
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).font(.system(size: 12)).foregroundStyle(Color.dim)
+            Text(value).font(.system(size: 13.5)).foregroundStyle(.white.opacity(0.92)).fixedSize(horizontal: false, vertical: true)
+            if let link {
+                Text(link.0).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Color.accent)
+                    .onTapGesture(perform: link.1).padding(.top, 2)
+            }
+        }
     }
 }
 
 struct EpisodeRow: View {
     let item: Item
+    let meta: EpisodeMeta?
     let focused: Bool
     @State private var hover = false
     var body: some View {
-        HStack(spacing: 18) {
-            Text("\(item.episode ?? 0)").font(.system(size: 22)).foregroundStyle(Color.dim).frame(width: 36)
-            Artwork(item: item, preferFrame: true)
-                .frame(width: 190, height: 107)
-                .overlay(alignment: .bottom) { if item.inProgress { ProgressBar(value: item.progress) } }
-                .clipShape(RoundedRectangle(cornerRadius: 5))
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    Text(item.epLabel).font(.system(size: 15, weight: .semibold))
-                    if item.watched { WatchedTick(size: 15) }
+        HStack(alignment: .center, spacing: 18) {
+            Text("\(item.episode ?? 0)").font(.system(size: 24, weight: .light)).foregroundStyle(Color.dim)
+                .frame(width: 34)
+            EpisodeImage(item: item, still: meta?.still.flatMap(URL.init(string:)))
+                .frame(width: 200, height: 112)
+                .overlay {
+                    if hover || focused {
+                        Image(systemName: "play.fill").font(.system(size: 18, weight: .bold))
+                            .frame(width: 44, height: 44).background(Color.black.opacity(0.6), in: Circle())
+                            .overlay(Circle().strokeBorder(Color.white.opacity(0.85), lineWidth: 1.5))
+                    }
                 }
-                Text("\(formatDuration(item.probe.duration)) · \(item.res)\(item.probe.hdr.isEmpty ? "" : " · " + item.probe.hdr) · \(item.probe.bitDepth)-bit \(item.codecName)\(item.probe.audioLangs.count > 1 ? " · " + item.probe.audioLangs.joined(separator: "/") : "")")
-                    .font(.system(size: 13)).foregroundStyle(Color.dim)
+                .overlay(alignment: .bottom) { if item.inProgress { ProgressBar(value: item.progress) } }
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 8) {
+                    Text(meta?.name.isEmpty == false ? meta!.name : "Episode \(item.episode ?? 0)")
+                        .font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                    if item.watched { WatchedTick(size: 14) }
+                    Spacer(minLength: 8)
+                    Text(item.inProgress ? "\(formatDuration(item.probe.duration - item.resume)) left" : formatDuration(item.probe.duration))
+                        .font(.system(size: 13).monospacedDigit()).foregroundStyle(Color.dim)
+                }
+                if let o = meta?.overview {
+                    Text(o).font(.system(size: 13)).foregroundStyle(.white.opacity(0.7)).lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            Spacer()
-            Image(systemName: "play.circle.fill").font(.system(size: 28))
-                .foregroundStyle(focused || hover ? Color.accent : Color.white.opacity(0.0))
         }
-        .padding(.vertical, 12).padding(.horizontal, 10)
-        .background(Color.white.opacity(focused || hover ? 0.06 : 0), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accent, lineWidth: focused ? 2 : 0))
+        .padding(10)
+        .background(Color.white.opacity(focused || hover ? 0.06 : 0.02), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.accent, lineWidth: focused ? 2 : 0))
         .contentShape(Rectangle())
         .onHover { hover = $0 }
     }

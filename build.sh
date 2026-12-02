@@ -31,5 +31,5 @@ if [[ ${1:-} == install ]]; then
   pkill -x Reel 2>/dev/null || true
   rm -rf ~/Applications/Reel.app
   cp -R $APP ~/Applications/
-  echo "Installed ~/Applications/Reel.app"
+  echo "Installed ~/Applications/Reel.app (open it when you're ready; this doesn't bring it to the front)"
 fi
