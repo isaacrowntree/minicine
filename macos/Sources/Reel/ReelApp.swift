@@ -11,6 +11,7 @@ struct ReelApp: App {
         DetailRenderer.renderHomeIfAsked()
         DetailRenderer.renderOnboardingIfAsked()
         Demo.startIfAsked()
+        CastTest.runIfAsked()
     }
 
     var body: some Scene {
@@ -62,6 +63,7 @@ struct SettingsView: View {
             } footer: {
                 Text("Reel looks inside subfolders too. Removing a folder from Reel doesn't delete anything.")
             }
+            TVSettings()
             Section("Playback") {
                 Toggle("Play the next episode automatically", isOn: $autoplayNext)
                 Toggle(isOn: $bannerTrailers) {
@@ -81,7 +83,7 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 560, height: 580)
+        .frame(width: 560, height: 720)
     }
 }
 
@@ -146,5 +148,50 @@ enum About {
         credits.addAttribute(.paragraphStyle, value: centred, range: NSRange(location: 0, length: credits.length))
         NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
         NSApp.activate()
+    }
+}
+
+/// TVs for Play on TV: the ones found, plus addresses added by hand (for networks or VPNs that block discovery).
+struct TVSettings: View {
+    @State private var entry = ""
+    private var casting: Casting { .shared }
+    var body: some View {
+        Section {
+            if casting.devices.isEmpty {
+                Text(casting.searching ? "Looking for TVs…" : "No TVs found yet.").foregroundStyle(.secondary)
+            }
+            ForEach(casting.devices) { tv in
+                LabeledContent {
+                    Text(URL(string: tv.location)?.host() ?? "").foregroundStyle(.secondary)
+                } label: { Label(tv.name, systemImage: "tv") }
+            }
+            ForEach(casting.addresses, id: \.self) { a in
+                HStack {
+                    Label(a, systemImage: "network").foregroundStyle(.secondary)
+                    Spacer()
+                    Button { casting.addresses.removeAll { $0 == a } } label: { Image(systemName: "minus.circle.fill").foregroundStyle(.secondary) }
+                        .buttonStyle(.borderless).help("Forget this address")
+                }
+            }
+            HStack {
+                TextField("TV address, e.g. 192.168.1.20", text: $entry).onSubmit(add)
+                Button("Add", action: add).disabled(entry.trimmingCharacters(in: .whitespaces).isEmpty)
+                Button("Look Again") { casting.search(force: true) }
+            }
+        } header: {
+            Text("TVs")
+        } footer: {
+            Text(Casting.go2tv == nil
+                 ? "Play on TV uses go2tv, a free app: brew install --cask go2tv"
+                 : "Play on TV sends videos with go2tv over DLNA. If a TV isn't found (some VPNs block it), add its address.")
+        }
+        .onAppear { casting.search() }
+    }
+
+    private func add() {
+        let a = entry.trimmingCharacters(in: .whitespaces)
+        guard !a.isEmpty, !casting.addresses.contains(a) else { return }
+        casting.addresses.append(a)
+        entry = ""
     }
 }

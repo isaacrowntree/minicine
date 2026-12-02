@@ -129,12 +129,20 @@ enum Demo {
 
     @MainActor static func startIfAsked() {
         let mode = ProcessInfo.processInfo.environment["REEL_DEMO"]
-        guard mode == "1" || mode == "zoom" else { return }
+        guard mode == "1" || mode == "zoom" || mode?.hasPrefix("details:") == true else { return }
         let k = Motion.slow
         // REEL_DEMO=zoom: only open and close details, on three different cards, for frame-by-frame checks.
         let zoom: [(Double, Step)] = [
             (5, .open(1, 1)), (2.5 * k, .close), (2.5 * k, .open(1, 2)), (2.5 * k, .close), (2.5 * k, .open(0, 1)), (2.5 * k, .close),
         ]
+        if let m = mode, m.hasPrefix("details:") {   // REEL_DEMO=details:r,c opens one title and stays there
+            let rc = m.dropFirst(8).split(separator: ",").compactMap { Int($0) }
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(5))
+                NotificationCenter.default.post(name: note, object: Step.open(rc[0], rc[1]))
+            }
+            return
+        }
         let steps: [(Double, Step)] = mode == "zoom" ? zoom : [
             (4, .focus(1, 1)), (1.2, .pointer(CGPoint(x: 0.15, y: 0.2))), (0.9, .pointer(CGPoint(x: 0.85, y: 0.3))),
             (0.9, .pointer(CGPoint(x: 0.7, y: 0.85))), (0.9, .pointer(nil)), (0.6, .open(1, 1)), (2.2 * k, .close),
@@ -146,5 +154,36 @@ enum Demo {
                 NotificationCenter.default.post(name: note, object: step)
             }
         }
+    }
+}
+
+/// `Reel --cast-test <title search> <tv address or description URL> [seconds]`: finds the TV, casts the title through
+/// go2tv exactly as the menu does, waits, stops, and prints what happened. Never opens a window.
+@MainActor enum CastTest {
+    static func runIfAsked() {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--cast-test"), i + 2 < args.count else { return }
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        let query = args[i + 1], tvAddr = args[i + 2], secs = i + 3 < args.count ? Double(args[i + 3]) ?? 8 : 8
+        UserDefaults.standard.set([tvAddr], forKey: Casting.addressesKey)
+        let lib = Shared.library
+        let c = Casting.shared
+        let deadline = Date().addingTimeInterval(60)
+        while !lib.loaded && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+        c.search(force: true)
+        let end = Date().addingTimeInterval(8)
+        while (c.searching || c.devices.isEmpty) && Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+        print("found TVs:", c.devices.map { "\($0.name) <\($0.location)>" })
+        guard let tv = c.devices.first, let t = lib.findTitle(query) else { print("no TV or no title"); exit(1) }
+        let item = t.type == .show ? t.episodes[0] : t.item
+        let r = lib.trackChoice(item).resolved(for: item)
+        print("casting \(item.url.lastPathComponent): audio=\(r.audio?.n ?? 0) sub=\(r.sub?.n ?? 0)")
+        c.cast(item, to: tv, lib: lib)
+        RunLoop.main.run(until: Date().addingTimeInterval(secs))
+        print("bar:", c.active.map { "\($0.title) on \($0.tv); note: \($0.note ?? "-")" } ?? "none")
+        c.stop()
+        RunLoop.main.run(until: Date().addingTimeInterval(3))
+        print("after stop, active:", c.active == nil ? "none" : "still on")
+        exit(0)
     }
 }

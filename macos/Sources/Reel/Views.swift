@@ -166,6 +166,7 @@ struct ContentView: View {
                 Spacer()
                 if let t = lib.toast { Toast(text: t, item: lib.toastItem).transition(.move(edge: .bottom).combined(with: .opacity)) }
                 if lib.player.isActive && detail == nil { NowPlayingBar().transition(.move(edge: .bottom).combined(with: .opacity)) }
+                if Casting.shared.active != nil { CastingBar().transition(.move(edge: .bottom).combined(with: .opacity)) }
             }
             .padding(.bottom, 24)
         }
@@ -198,7 +199,10 @@ struct ContentView: View {
         .onKeyPress("/") { searchFocused = true; return .handled }
         .onChange(of: lib.loaded) { _, _ in if focus == nil { focus = Cell(r: 0, c: 0) } }
         .onAppear { if lib.loaded { focus = Cell(r: 0, c: 0) } }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in lib.refreshResume() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            lib.refreshResume()
+            if !isStatic { Casting.shared.search() }
+        }
         .onChange(of: built.featured.map(\.id)) { old, new in
             // Keep the banner on the title it was showing if the list re-orders (e.g. after watching something).
             guard old.indices.contains(heroIndex), let i = new.firstIndex(of: old[heroIndex]) else {
@@ -697,6 +701,8 @@ struct DetailView: View {
     @State private var appeared = false
     @State private var trailerOn = false
     @State private var trailerShown = false
+    @State private var chosenVideo: String?     // a recap or season trailer picked from the list
+    @State private var scrollToTop = 0
     // Automatic trailer: muted, behind the logo and buttons, after the artwork has had a moment.
     @State private var autoTrailer: String?
     @State private var autoShown = false
@@ -725,9 +731,13 @@ struct DetailView: View {
                     .frame(width: w * 1.6, height: geo.size.height * 1.2)
                     .offset(y: -geo.size.height * 0.1)
                     .allowsHitTesting(false)
-                ScrollView {
-                    content(width: w)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        content(width: w)
+                            .id("detail-top")
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+                    }
+                    .onChange(of: scrollToTop) { _, _ in withAnimation(Motion.spring) { proxy.scrollTo("detail-top", anchor: .top) } }
                 }
                 .scrollIndicators(.hidden)
                 .scrollBounceBehavior(.basedOnSize)
@@ -780,6 +790,14 @@ struct DetailView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     facts(it).frame(width: 270, alignment: .leading)
+                }
+                if title.type == .show && renderWidth == nil {
+                    RecapsSection(show: title.displayTitle, season: it.season ?? 1) { v in
+                        chosenVideo = v.id
+                        trailerShown = false
+                        trailerOn = true
+                        scrollToTop += 1
+                    }
                 }
                 if title.type == .show { episodes }
             }
@@ -835,7 +853,7 @@ struct DetailView: View {
                         Pill(label: "From the start", icon: "arrow.counterclockwise") { lib.play(it, fromStart: true) }
                     }
                     if title.meta?.trailers?.first != nil {
-                        Pill(label: "Trailer", icon: "play.rectangle") { trailerShown = false; trailerOn = true }
+                        Pill(label: "Trailer", icon: "play.rectangle") { chosenVideo = nil; trailerShown = false; trailerOn = true }
                     }
                     Menu {
                         TitleMenu(title: title, info: nil, trash: { trash(title) })
@@ -879,15 +897,16 @@ struct DetailView: View {
         .frame(height: height)
         // The trailer, with sound and YouTube's controls, plays over the whole banner until it ends or is closed.
         .overlay {
-            if trailerOn, let id = title.meta?.trailers?.first {
+            if trailerOn, let id = chosenVideo ?? title.meta?.trailers?.first {
                 ZStack(alignment: .topLeading) {
                     Color.black
                     TrailerPlayer(videoID: id, muted: false, controls: true, cover: false) { state in
                         if state == "playing" { withAnimation(.easeOut(duration: 0.5)) { trailerShown = true } }
                         if state == "ended" || state.hasPrefix("error") { withAnimation(Motion.fade(0.4)) { trailerOn = false } }
                     }
+                    .id(id)   // a different video reloads the player
                     .opacity(trailerShown ? 1 : 0)
-                    Label("Close trailer", systemImage: "xmark")
+                    Label("Close", systemImage: "xmark")
                         .font(.system(size: 12, weight: .semibold))
                         .padding(.horizontal, 12).padding(.vertical, 7)
                         .glass(in: Capsule())
@@ -960,6 +979,7 @@ struct DetailView: View {
                             Button("Play") { lib.play(e) }
                             if e.inProgress { Button("Play from the Start") { lib.play(e, fromStart: true) } }
                             Button(e.watched ? "Mark as Unwatched" : "Mark as Watched") { lib.setWatched([e], !e.watched) }
+                            PlayOnTVMenu(item: e)
                             Divider()
                             Button("Show in Finder") { lib.reveal(e) }
                         }

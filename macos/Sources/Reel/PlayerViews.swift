@@ -35,6 +35,7 @@ struct TitleMenu: View {
         } else {
             Button(title.item.watched ? "Mark as Unwatched" : "Mark as Watched") { lib.setWatched([title.item], !title.item.watched) }
         }
+        PlayOnTVMenu(item: title.item)
         Button("Show in Finder") { lib.reveal(title.item) }
         Divider()
         Button(title.type == .show ? "Move Show to Trash…" : "Move to Trash…", role: .destructive) { trash() }
@@ -212,5 +213,47 @@ struct TrackPanel: View {
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
         .disabled(tracks.isEmpty)
         .help(name)
+    }
+}
+
+/// "Play on TV ▸": the TVs Reel has found (go2tv does the sending).
+struct PlayOnTVMenu: View {
+    let item: Item
+    @Environment(Library.self) private var lib
+    private var casting: Casting { .shared }
+    var body: some View {
+        Menu("Play on TV") {
+            if casting.devices.isEmpty {
+                Text(casting.searching ? "Looking for TVs…" : "No TVs found")
+            }
+            ForEach(casting.devices) { tv in
+                Button(tv.name) { casting.cast(item, to: tv, lib: lib) }
+            }
+            Divider()
+            Button("Look for TVs Again") { casting.search(force: true) }
+            SettingsLink { Text("Add a TV by Address…") }
+        }
+    }
+}
+
+/// Shown while something plays on a TV.
+struct CastingBar: View {
+    private var casting: Casting { .shared }
+    var body: some View {
+        if let a = casting.active {
+            HStack(spacing: 12) {
+                Image(systemName: "tv").font(.system(size: 18, weight: .semibold)).foregroundStyle(Color.accent)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("ON \(a.tv.uppercased())").font(.system(size: 10, weight: .bold)).tracking(1).foregroundStyle(Color.accent)
+                    Text(a.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                    if let n = a.note { Text(n).font(.system(size: 12)).foregroundStyle(Color.dim).lineLimit(2) }
+                }
+                .frame(maxWidth: 380, alignment: .leading)
+                RemoteButton(icon: "stop.fill", help: "Stop playing on the TV") { casting.stop() }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            .glass(in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.white.opacity(0.1)))
+        }
     }
 }

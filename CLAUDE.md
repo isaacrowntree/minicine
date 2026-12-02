@@ -23,6 +23,8 @@ Build: `macos/build.sh install` (XcodeGen → xcodebuild, which extracts the App
 - Offline: metadata (ratings, descriptions, cast, episode names), backdrops, logos, posters, frame thumbnails and episode stills are all on disk; stills are prefetched for the episodes you have.
 - Motion check: `tools/record-zoom.sh` records the details zoom at 60 fps (ScreenCaptureKit, background window) and prints per-transition jumps and stalls. Run it after touching the zoom.
 - Trailers: `Trailer.swift` (YouTube IFrame API in a WKWebView, no-cookie host, origin isaacrowntree.com; pauses when the window is occluded). IDs from Cinemeta `trailers`. Banner auto-plays muted after `TrailerSettings.bannerDelay`, on by default (`bannerTrailers`); not while details are open, IINA is playing, the app is inactive or the banner is scrolled away.
+- Play on TV: `Casting.swift`. SSDP discovery (multicast + direct to added addresses, for VPNs like WARP), go2tv run in its own pseudo-terminal (`forkpty`; its CLI needs a TTY), Esc to stop. Subtitles are extracted to .srt for `-s`; with subtitles the original file plays and the TV remote picks audio (go2tv stops serving the subtitle file when `-a` re-streams through ffmpeg); `-a` only when no subtitles are needed. Test: `tests/fake-tv/run.sh`, then `Reel --cast-test <title> <host IP>`.
+- Recaps: `Videos.swift`, yt-dlp `ytsearch10:` for "<show> season N-1 recap" / "season N trailer"; the user picks, it plays in the banner.
 - Right-click: play / from start / mark watched / Show in Finder / Move to Trash (whole release folder if it holds no other videos).
 - Keyboard: arrows move between cards, Return opens, `/` searches, Esc closes. ⌘R rescans.
 - Git history has the earlier Bun + web UI version (`server.ts`, `public/index.html`).

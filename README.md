@@ -24,6 +24,8 @@
 - **Tidies up.** Right-click to mark something watched, show it in the file manager, or move it (and its release folder) to the Trash.
 - **Voice and automation (macOS).** Siri, Shortcuts and Spotlight know Reel's actions: "Play Pioneer One in Reel", "Continue watching in Reel", "Search Reel", "Pause Reel", "Next episode in Reel". Any launcher, script or assistant can do the same through links: `reel://play?title=metropolis`, `reel://open?title=…`, `reel://search?q=…`, `reel://continue`, `reel://pause`, `reel://next`, `reel://stop`.
 - **Trailers (macOS).** After a few seconds on the banner, the artwork fades into the title's trailer, muted, like Netflix (Settings turns it off). Every title's page has a Trailer button. Trailers stream from YouTube's privacy-enhanced player only when shown, and pause when Reel's window is hidden.
+- **Recaps and season trailers (macOS).** A show's page lists YouTube recaps of the season before the one you're up to, and trailers for your current season, found with [yt-dlp](https://github.com/yt-dlp/yt-dlp) (no API key). You choose which to watch; nothing is picked for you.
+- **Play on TV (macOS).** Sends a title to a smart TV over DLNA through [go2tv](https://github.com/alexballas/go2tv), the way IINA does the playing. The original file plays on the TV (HDR intact) with Reel's subtitle choice; TVs are found on the network or added by address. `tests/fake-tv/` is a DLNA TV in Docker for testing without one.
 - **Feels like a streaming app.** On the Mac, a card's artwork grows into the details panel and back, cards tilt toward the pointer, the banner rotates through featured titles with a slow drift, and each title tints the page with its own colour. Reduce Motion turns the movement off.
 
 | A show | A film |
