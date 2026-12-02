@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Parity tests: every Reel (macOS app and the shared core used by Windows/Linux) must pick the same
+# audio/subtitle tracks for the same files, and those picks must match tests/expected-picks.txt.
+# Also runs the core's unit tests. Needs Docker (or a local .NET 10 SDK) and ffmpeg.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+ROOT=$PWD
+./tests/make-fixtures.sh "$ROOT/tests/.fixtures" >/dev/null
+fail=0
+check() {   # name, normalized output file
+  if diff -u tests/expected-picks.txt "$2" > "$2.diff"; then echo "PASS  $1 track picks"; else echo "FAIL  $1 track picks"; cat "$2.diff"; fail=1; fi
+}
+if command -v dotnet >/dev/null && dotnet --list-sdks | grep -q '^10\.'; then
+  RUN() { (cd "$ROOT" && "$@"); }
+else
+  docker image inspect reel-build >/dev/null 2>&1 || docker build -q -t reel-build docker/ >/dev/null
+  RUN() { docker run --rm -v "$ROOT:/src" -v reel-nuget:/root/.nuget -w /src reel-build "$@"; }
+  FIX=/src/tests/.fixtures
+fi
+FIX=${FIX:-$ROOT/tests/.fixtures}
+
+RUN dotnet run --project core/Reel.Cli -c Release -v q -- --dump-tracks "$FIX" | awk -f tests/normalize.awk | sort > tests/.core-picks.txt
+check "core (Windows/Linux)" tests/.core-picks.txt
+if RUN dotnet test core/Reel.Tests -c Release -v q --nologo 2>&1 | tail -3 | grep -q "Passed!"; then echo "PASS  core unit tests"; else echo "FAIL  core unit tests"; RUN dotnet test core/Reel.Tests -c Release --nologo | tail -30; fail=1; fi
+
+if [[ $(uname) == Darwin ]] && command -v swift >/dev/null; then
+  (cd macos && swift build -c release >/dev/null)
+  macos/.build/release/Reel --dump-tracks "$ROOT/tests/.fixtures" | awk -f tests/normalize.awk | sort > tests/.mac-picks.txt
+  check "macOS" tests/.mac-picks.txt
+else
+  echo "SKIP  macOS (needs a Mac)"
+fi
+exit $fail

@@ -1,4 +1,5 @@
 <Solution>
   <Project Path="Reel.Core/Reel.Core.csproj" />
   <Project Path="Reel.Cli/Reel.Cli.csproj" />
+  <Project Path="Reel.Tests/Reel.Tests.csproj" />
 </Solution>
