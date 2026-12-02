@@ -9,7 +9,7 @@ public static class Paths
     public static readonly bool IsWindows = OperatingSystem.IsWindows();
     static readonly string Home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
-    public static readonly string Data = Ensure(IsWindows
+    public static readonly string Data = Ensure(Environment.GetEnvironmentVariable("REEL_DATA") is { Length: > 0 } custom ? custom : IsWindows
         ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Reel")
         : Path.Combine(Environment.GetEnvironmentVariable("XDG_DATA_HOME") is { Length: > 0 } x ? x : Path.Combine(Home, ".local", "share"), "reel"));
     public static readonly string Thumbs = Ensure(Path.Combine(Data, "thumbs"));

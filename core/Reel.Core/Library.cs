@@ -16,7 +16,7 @@ public sealed class Library
 {
     public static readonly HashSet<string> VideoExt = new(StringComparer.OrdinalIgnoreCase) { ".mkv", ".mp4", ".m4v", ".mov", ".avi", ".webm", ".ts", ".m2ts", ".wmv", ".flv" };
     const double MinSeconds = 30;
-    public const int MetaVersion = 3;
+    public const int MetaVersion = 5;
 
     sealed class CacheFile { public Dictionary<string, Probe> Probes { get; set; } = []; public Dictionary<string, Meta?> Meta { get; set; } = []; }
     sealed class StateFile
@@ -535,16 +535,16 @@ public sealed class Library
         var type = series ? "series" : "movie";
         using var search = JsonDocument.Parse(await http.GetStringAsync($"https://v3-cinemeta.strem.io/catalog/{type}/top/search={Uri.EscapeDataString(title)}.json"));
         var results = search.RootElement.TryGetProperty("metas", out var ms) ? ms.EnumerateArray().ToList() : [];
-        static string S(JsonElement e, string k) => e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
-        var pick = results.FirstOrDefault(r => year is not null && S(r, "releaseInfo").StartsWith(year.Value.ToString()));
-        if (pick.ValueKind != JsonValueKind.Object) pick = results.FirstOrDefault();
-        if (pick.ValueKind != JsonValueKind.Object) return null;
+        static string S(JsonElement e, string k) => e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? Util.Text(v.GetString()!) : "";
+        var idx = ChooseMatch(results.Select(r => (S(r, "name"), int.TryParse(S(r, "releaseInfo").AsSpan(0, Math.Min(4, S(r, "releaseInfo").Length)), out var ry) ? (int?)ry : null)).ToList(), title, year, series);
+        if (idx is null) return null;
+        var pick = results[idx.Value];
         var imdb = S(pick, "imdb_id") is { Length: > 0 } i ? i : S(pick, "id");
         if (imdb.Length == 0) return null;
         using var detailDoc = JsonDocument.Parse(await http.GetStringAsync($"https://v3-cinemeta.strem.io/meta/{type}/{imdb}.json"));
         var d = detailDoc.RootElement.TryGetProperty("meta", out var dm) ? dm : pick;
         static List<string>? L(JsonElement e, string k) => e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Array
-            ? v.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToList() : null;
+            ? v.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => Util.Text(x.GetString()!)).ToList() : null;
         static int? Num(JsonElement e, string k) => e.TryGetProperty(k, out var v)
             ? v.ValueKind == JsonValueKind.Number ? v.GetInt32() : int.TryParse(v.GetString(), out var n) ? n : null : null;
         List<EpisodeMeta>? eps = null;
@@ -566,6 +566,28 @@ public sealed class Library
             Poster = await SaveImage($"https://images.metahub.space/poster/medium/{imdb}/img", $"{name}-p.jpg"),
             Logo = await SaveImage($"https://images.metahub.space/logo/medium/{imdb}/img", $"{name}-l.png"),
         };
+    }
+
+    /// Which search result (if any) is really this title. With a year, the year must match (±1). Without one, a film's
+    /// name must mostly match; a show takes the first result, because Cinemeta also searches alternate titles
+    /// (a romanised anime name finds its English title).
+    public static int? ChooseMatch(IReadOnlyList<(string Name, int? Year)> results, string title, int? year, bool series)
+    {
+        if (results.Count == 0) return null;
+        if (year is { } y)
+        {
+            for (var i = 0; i < results.Count; i++) if (results[i].Year is { } ry && Math.Abs(ry - y) <= 1) return i;
+            return null;
+        }
+        if (series) return 0;
+        var want = Util.Normalize(title).Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet();
+        for (var i = 0; i < results.Count; i++)
+        {
+            var got = Util.Normalize(results[i].Name).Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet();
+            var overlap = want.Intersect(got).Count() / (double)Math.Max(1, want.Union(got).Count());
+            if (overlap > 0.6) return i;
+        }
+        return null;
     }
 
     static async Task<string?> SaveImage(string url, string file)

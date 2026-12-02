@@ -4,12 +4,14 @@ import Foundation
 
 enum Paths {
     static let home = FileManager.default.homeDirectoryForCurrentUser
-    static let data = home.appending(path: "Library/Application Support/Reel")
+    static let data = ProcessInfo.processInfo.environment["REEL_DATA"].map { URL(fileURLWithPath: $0) }
+        ?? home.appending(path: "Library/Application Support/Reel")
     static let thumbs = data.appending(path: "thumbs")
     static let art = data.appending(path: "art")
     static let cache = data.appending(path: "library-cache.json")
     static let state = data.appending(path: "state.json")
-    static let watchLater = home.appending(path: "Library/Application Support/com.colliderli.iina/watch_later")
+    static let watchLater = ProcessInfo.processInfo.environment["REEL_WATCH_LATER"].map { URL(fileURLWithPath: $0) }
+        ?? home.appending(path: "Library/Application Support/com.colliderli.iina/watch_later")
     static let iinaCLI = "/Applications/IINA.app/Contents/MacOS/iina-cli"
 }
 
@@ -476,33 +478,34 @@ final class Library {
         }
     }
 
-    nonisolated static let metaVersion = 3
+    nonisolated static let metaVersion = 5
 
     nonisolated static func cinemeta(title: String, year: Int?, series: Bool, name: String) async throws -> Meta? {
         let type = series ? "series" : "movie"
         let q = title.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? title
         let search = try await json("https://v3-cinemeta.strem.io/catalog/\(type)/top/search=\(q).json")
         let results = search["metas"] as? [[String: Any]] ?? []
-        let pick = results.first { r in year.map { y in (r["releaseInfo"] as? String ?? "").hasPrefix(String(y)) } ?? false }
-            ?? results.first
+        let candidates = results.map { r in (r["name"] as? String ?? "", Int((r["releaseInfo"] as? String ?? "").prefix(4))) }
+        guard let idx = chooseMatch(candidates, title: title, year: year, series: series) else { return nil }
+        let pick: [String: Any]? = results[idx]
         guard let imdb = pick?["imdb_id"] as? String ?? pick?["id"] as? String else { return nil }
         let detail = (try await json("https://v3-cinemeta.strem.io/meta/\(type)/\(imdb).json"))["meta"] as? [String: Any] ?? pick ?? [:]
         var m = Meta()
         m.imdbID = imdb
-        m.tmdbTitle = detail["name"] as? String
+        m.tmdbTitle = (detail["name"] as? String).map(htmlText)
         m.year = Int((detail["releaseInfo"] as? String ?? detail["year"] as? String ?? "").prefix(4))
-        m.overview = detail["description"] as? String
+        m.overview = (detail["description"] as? String).map(htmlText)
         m.rating = Double(detail["imdbRating"] as? String ?? "")
-        m.genres = detail["genres"] as? [String] ?? detail["genre"] as? [String]
-        m.cast = detail["cast"] as? [String]
-        m.director = detail["director"] as? [String]
+        m.genres = (detail["genres"] as? [String] ?? detail["genre"] as? [String])?.map(htmlText)
+        m.cast = (detail["cast"] as? [String])?.map(htmlText)
+        m.director = (detail["director"] as? [String])?.map(htmlText)
         m.version = metaVersion
         func int(_ v: Any?) -> Int? { (v as? Int) ?? Int(v as? String ?? "") }
         if series, let videos = detail["videos"] as? [[String: Any]] {
             m.episodes = videos.compactMap { v in
                 guard let s = int(v["season"]), let e = int(v["episode"] ?? v["number"]), s > 0 else { return nil }
-                let name = (v["name"] as? String ?? v["title"] as? String ?? "").trimmed
-                let ov = (v["overview"] as? String ?? v["description"] as? String)?.trimmed
+                let name = htmlText(v["name"] as? String ?? v["title"] as? String ?? "").trimmed
+                let ov = (v["overview"] as? String ?? v["description"] as? String).map(htmlText)?.trimmed
                 return EpisodeMeta(season: s, episode: e, name: name, overview: ov?.isEmpty == false ? ov : nil,
                                    still: v["thumbnail"] as? String)
             }
@@ -511,6 +514,35 @@ final class Library {
         m.poster = await saveImage("https://images.metahub.space/poster/medium/\(imdb)/img", "\(name)-p.jpg")
         m.logo = await saveImage("https://images.metahub.space/logo/medium/\(imdb)/img", "\(name)-l.png")
         return m
+    }
+
+    /// Which search result (if any) is really this title. With a year, the year must match (±1). Without one, a film's
+    /// name must mostly match; a show takes the first result, because Cinemeta also searches alternate titles.
+    /// Mirrors Library.ChooseMatch in core/Reel.Core.
+    nonisolated static func chooseMatch(_ results: [(String, Int?)], title: String, year: Int?, series: Bool) -> Int? {
+        guard !results.isEmpty else { return nil }
+        if let y = year { return results.firstIndex { r in r.1.map { abs($0 - y) <= 1 } ?? false } }
+        if series { return 0 }
+        let want = Set(Item.normalize(title).split(separator: " ").map(String.init))
+        return results.firstIndex { r in
+            let got = Set(Item.normalize(r.0).split(separator: " ").map(String.init))
+            return Double(want.intersection(got).count) / Double(max(1, want.union(got).count)) > 0.6
+        }
+    }
+
+    /// Cinemeta text sometimes arrives HTML-escaped ("O&apos;Dea"). Mirrors Util.Text in core/Reel.Core.
+    nonisolated static func htmlText(_ s: String) -> String {
+        guard s.contains("&") else { return s }
+        var out = s
+        for (k, v) in ["&apos;": "'", "&#39;": "'", "&quot;": "\"", "&lt;": "<", "&gt;": ">", "&nbsp;": " "] { out = out.replacingOccurrences(of: k, with: v) }
+        if let re = try? NSRegularExpression(pattern: "&#(x?)([0-9a-fA-F]+);") {
+            for m in re.matches(in: out, range: NSRange(out.startIndex..., in: out)).reversed() {
+                guard let r = Range(m.range, in: out), let hr = Range(m.range(at: 1), in: out), let nr = Range(m.range(at: 2), in: out),
+                      let code = UInt32(out[nr], radix: out[hr].isEmpty ? 10 : 16), let u = UnicodeScalar(code) else { continue }
+                out.replaceSubrange(r, with: String(Character(u)))
+            }
+        }
+        return out.replacingOccurrences(of: "&amp;", with: "&")
     }
 
     nonisolated static func json(_ url: String) async throws -> [String: Any] {

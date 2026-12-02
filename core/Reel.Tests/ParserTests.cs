@@ -41,7 +41,7 @@ public class ParserTests
     }
 
     [Theory]
-    [InlineData("IMG_4025")]
+    [InlineData("IMG_0001")]
     [InlineData("Holiday clip")]
     public void PlainNamesAreClips(string name) => Assert.Equal(Kind.Video, Parser.ParseName(name).Kind);
 

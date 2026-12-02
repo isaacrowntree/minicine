@@ -171,6 +171,8 @@ public sealed class Title
 
 public static class Util
 {
+    /// Cinemeta text sometimes arrives HTML-escaped ("O&apos;Dea").
+    public static string Text(string s) => s.Contains('&') ? System.Net.WebUtility.HtmlDecode(s) : s;
     public static string Md5(string s) => Convert.ToHexStringLower(MD5.HashData(Encoding.UTF8.GetBytes(s)));
     public static string Normalize(string s) => System.Text.RegularExpressions.Regex.Replace(s.ToLowerInvariant(), "[^a-z0-9]+", " ").Trim();
     public static string Duration(double sec)

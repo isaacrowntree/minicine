@@ -39,6 +39,7 @@ enum Thumbnailer {
 final class ImageStore {
     static let shared = ImageStore()
     private(set) var images: [String: NSImage] = [:]
+    private(set) var failed: Set<String> = []
     @ObservationIgnored private var loading: Set<String> = []
     @ObservationIgnored private let gate = AsyncSemaphore(2)
 
@@ -53,11 +54,13 @@ final class ImageStore {
         let file = ImageStore.cacheFile(for: remote)
         if !FileManager.default.fileExists(atPath: file.path) {
             guard let (d, r) = try? await URLSession.shared.data(from: remote), (r as? HTTPURLResponse)?.statusCode == 200,
-                  NSImage(data: d) != nil else { return }
+                  NSImage(data: d) != nil else { failed.insert(key); return }
             try? d.write(to: file)
         }
         if let img = await Task.detached(operation: { NSImage(contentsOf: file) }).value { images[key] = img }
     }
+
+    func markFailed(_ key: String) { failed.insert(key) }
 
     /// Synchronous preload from disk (offscreen rendering only).
     func preload(key: String, file: URL) { if let img = NSImage(contentsOf: file) { images[key] = img } }
@@ -118,7 +121,7 @@ struct EpisodeImage: View {
     let still: URL?
     private var store: ImageStore { .shared }
     var body: some View {
-        if let still {
+        if let still, !store.failed.contains("remote:" + still.absoluteString) {
             Color.panel
                 .overlay { if let img = store.images["remote:" + still.absoluteString] { Image(nsImage: img).resizable().scaledToFill() } }
                 .clipped()

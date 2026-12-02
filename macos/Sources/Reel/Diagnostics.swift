@@ -33,6 +33,41 @@ import SwiftUI
 /// `Reel --render-detail <search> <out.png> [width]`: draws a title's detail screen to a PNG without opening a window.
 @MainActor
 enum DetailRenderer {
+    /// `Reel --render-home <out.png>`: the home screen at 1400x900 (the window's default layout size).
+    static func renderHomeIfAsked() {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--render-home"), i + 1 < args.count else { return }
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        let lib = Library()
+        let deadline = Date().addingTimeInterval(90)
+        while !lib.loaded && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+        RunLoop.main.run(until: Date().addingTimeInterval(10))   // metadata + artwork
+        preload(lib.titles)
+        let view = ContentView().environment(lib).environment(\.reelStatic, true).environment(\.colorScheme, .dark).frame(width: 1400, height: 900).background(Color.bg)
+        write(view, to: URL(fileURLWithPath: args[i + 1]))
+    }
+
+    static func preload(_ titles: [Title]) {
+        let store = ImageStore.shared
+        for t in titles {
+            for it in (t.type == .show ? t.episodes : [t.item]) {
+                store.preload(key: "thumb:" + it.id, file: Paths.thumbs.appending(path: "\(it.id)-w1920.jpg"))
+            }
+            if let b = t.meta?.backdrop, let u = t.meta?.backdropURL { store.preload(key: "art:" + b, file: u) }
+            if let u = t.meta?.logoURL { store.preload(key: "logo:" + u.path, file: u) }
+        }
+    }
+
+    static func write<V: View>(_ view: V, to out: URL) {
+        let r = ImageRenderer(content: view)
+        r.scale = 2
+        guard let img = r.nsImage, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+              let png = rep.representation(using: .png, properties: [:]) else { print("render failed"); exit(1) }
+        try? png.write(to: out)
+        print("wrote \(out.path)")
+        exit(0)
+    }
+
     static func runIfAsked() {
         let args = CommandLine.arguments
         guard let i = args.firstIndex(of: "--render-detail"), i + 2 < args.count else { return }
@@ -43,7 +78,7 @@ enum DetailRenderer {
         let lib = Library()
         let deadline = Date().addingTimeInterval(60)
         while !lib.loaded && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
-        RunLoop.main.run(until: Date().addingTimeInterval(8))   // let metadata refresh
+        RunLoop.main.run(until: Date().addingTimeInterval(10))   // let metadata refresh
         guard let t = lib.titles.first(where: { $0.displayTitle.lowercased().contains(query) || $0.title.lowercased().contains(query) }) else {
             print("no title matches \(query)"); exit(1)
         }
@@ -55,8 +90,8 @@ enum DetailRenderer {
         for e in t.meta?.episodes ?? [] {
             guard let s = e.still, let remote = URL(string: s) else { continue }
             let f = ImageStore.cacheFile(for: remote)
-            if !FileManager.default.fileExists(atPath: f.path), let d = try? Data(contentsOf: remote) { try? d.write(to: f) }
-            store.preload(key: "remote:" + s, file: f)
+            if !FileManager.default.fileExists(atPath: f.path), let d = try? Data(contentsOf: remote), NSImage(data: d) != nil { try? d.write(to: f) }
+            if FileManager.default.fileExists(atPath: f.path) { store.preload(key: "remote:" + s, file: f) } else { store.markFailed("remote:" + s) }
         }
         let view = DetailView(title: t, close: {}, trash: { _ in }, renderWidth: width)
             .environment(lib)

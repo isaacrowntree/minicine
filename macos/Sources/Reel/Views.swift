@@ -14,6 +14,26 @@ enum Tab: String, CaseIterable, Identifiable {
 
 struct Cell: Hashable { let r: Int; let c: Int }
 
+/// Offscreen rendering (README/blog screenshots): plain stacks instead of scroll views and text fields.
+extension EnvironmentValues { @Entry var reelStatic = false }
+
+/// A ScrollView, or (when rendering offscreen) its content laid out plainly and clipped.
+struct MaybeScroll<Content: View>: View {
+    let axis: Axis.Set
+    var staticHeight: CGFloat? = nil   // horizontal rows: their height, so the overflow can be clipped
+    @ViewBuilder let content: () -> Content
+    @Environment(\.reelStatic) private var isStatic
+    var body: some View {
+        if isStatic, let h = staticHeight {
+            Color.clear.frame(height: h).overlay(alignment: .topLeading) { content().fixedSize() }.clipped()
+        } else if isStatic {
+            Color.clear.overlay(alignment: .topLeading) { content().fixedSize(horizontal: false, vertical: true) }.clipped()
+        } else {
+            ScrollView(axis) { content() }.scrollIndicators(.hidden)
+        }
+    }
+}
+
 struct NavRow: Identifiable {
     let id: Int
     let header: String?
@@ -33,6 +53,7 @@ struct ContentView: View {
     @State private var trashing: Title?
     @FocusState private var focus: Cell?
     @FocusState private var searchFocused: Bool
+    @Environment(\.reelStatic) private var isStatic
 
     private var pad: CGFloat { max(28, size.width * 0.04) }
     private var gap: CGFloat { 12 }
@@ -45,7 +66,7 @@ struct ContentView: View {
         ZStack(alignment: .top) {
             Color.bg
             ScrollViewReader { proxy in
-                ScrollView(.vertical) {
+                MaybeScroll(axis: .vertical) {
                     VStack(alignment: .leading, spacing: 0) {
                         Group {
                             if let h = built.hero {
@@ -64,7 +85,6 @@ struct ContentView: View {
                     }
                     .padding(.bottom, 60)
                 }
-                .scrollIndicators(.hidden)
                 .onChange(of: focus) { _, f in
                     guard let f else { return }
                     withAnimation(.easeOut(duration: 0.25)) {
@@ -161,7 +181,7 @@ struct ContentView: View {
                     .padding(.top, row.strip ? 0 : 8)
             }
             if row.strip {
-                ScrollView(.horizontal) {
+                MaybeScroll(axis: .horizontal, staticHeight: cardW * 9 / 16 + 50) {
                     HStack(spacing: gap) {
                         ForEach(Array(row.titles.enumerated()), id: \.element.id) { c, t in
                             card(t, Cell(r: row.id, c: c), width: cardW)
@@ -170,7 +190,6 @@ struct ContentView: View {
                     .padding(.horizontal, pad)
                     .padding(.vertical, 12)
                 }
-                .scrollIndicators(.hidden)
             } else {
                 HStack(alignment: .top, spacing: gap) {
                     ForEach(Array(row.titles.enumerated()), id: \.element.id) { c, t in
@@ -222,11 +241,13 @@ struct ContentView: View {
             if lib.scanning { ProgressView().controlSize(.small) }
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").foregroundStyle(Color.dim)
+                if isStatic { Text("Search").foregroundStyle(Color.dim).frame(maxWidth: .infinity, alignment: .leading) } else {
                 TextField("Search", text: $query)
                     .textFieldStyle(.plain)
                     .focused($searchFocused)
                     .onKeyPress(.downArrow) { searchFocused = false; focus = Cell(r: 0, c: 0); return .handled }
                     .onSubmit { searchFocused = false; focus = Cell(r: 0, c: 0) }
+                }
                 Text("/").font(.system(size: 11, weight: .medium)).foregroundStyle(Color.dim)
                     .padding(.horizontal, 5).overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Color.dim.opacity(0.5)))
                     .opacity(searchFocused || !query.isEmpty ? 0 : 1)
