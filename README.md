@@ -1,12 +1,18 @@
 # Reel
 
-A poster-wall browser for the videos already on your computer, for macOS, Windows and Linux. Point it at your Downloads folder and it shows your films and shows the way a streaming service does: backdrops, title logos, descriptions, episode lists, progress bars and a Continue watching row. Press Play and the file opens in a proper video player (IINA on the Mac, mpv elsewhere), so 10-bit, HEVC, HDR, Dolby Vision and MKV files just play. **MIT licensed.**
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![docs and downloads](https://img.shields.io/badge/docs-downloads-E8B44C.svg)](https://isaacrowntree.com/reel/)
+[![release](https://img.shields.io/github/v/release/isaacrowntree/reel)](https://github.com/isaacrowntree/reel/releases/latest)
+
+**A poster-wall browser for the videos already on your computer, for macOS, Windows and Linux.** Point it at your Downloads folder and your films and shows look the way a streaming service shows them: backdrops, title logos, descriptions, episode lists, progress bars and a Continue watching row. Press Play and the file opens in a real video player (IINA on the Mac, mpv elsewhere), so 10-bit, HEVC, HDR, Dolby Vision and MKV files just play. **MIT licensed.**
+
+### ▶ [Docs and downloads](https://isaacrowntree.com/reel/)
+
+[![Opening a title: the card's artwork grows out of its row into the details page, whose description, cast and audio and subtitle choices settle in around it](docs/zoom.gif)](https://isaacrowntree.com/reel/)
+
+*Opening a title: the card's artwork grows into the details page. The library is a set of placeholder files named after public-domain and freely licensed films (`docs/demo/make-demo-library.sh`); artwork comes from Cinemeta.*
 
 ![Reel's home screen: a banner for Pioneer One with its title logo, a Resume S1 · E3 button, and rows of film and show cards with progress bars](docs/screenshots/macos-home.png)
-
-![Opening a title: the card's artwork grows out of its row into the details panel, whose description, cast and audio and subtitle choices settle in around it](docs/zoom.gif)
-
-<sub>Screenshots use a demo library of placeholder files named after public-domain and freely licensed films (`docs/demo/make-demo-library.sh`).</sub>
 
 ## What it does
 
@@ -14,7 +20,7 @@ A poster-wall browser for the videos already on your computer, for macOS, Window
 - **Artwork and descriptions without an account.** Titles are looked up on [Cinemeta](https://v3-cinemeta.strem.io) (free, no API key): backdrops, title logos, ratings, cast, and episode names and descriptions. Only titles are sent; files never leave your computer. A file whose year doesn't match a result gets a frame from the video instead of someone else's poster.
 - **Reads what's actually in each file** with ffprobe: 4K, HDR10, HLG, Dolby Vision, 10-bit, 5.1/7.1, and every audio and subtitle track.
 - **Picks your audio and subtitles.** Anime plays in Japanese with the full English subtitles, even when the file defaults to the English dub or to a "Signs & Songs" track. Other non-English films get full English subtitles. Change either on a title's page (or in the player while it plays) and Reel uses your choice for every file with the same set of tracks, which in practice means the rest of that release or series.
-- **Works with the player instead of around it.** Reel talks to the player over mpv's control socket: one player window is reused, progress bars move while you watch, a title is marked watched at 92% or at the end, the next episode starts automatically, and a Now Playing bar in Reel can pause, seek or skip.
+- **Works with the player instead of around it.** Reel talks to the player over mpv's control socket (IINA is built on mpv; without IINA the Mac app runs mpv directly): one player window is reused, progress bars move while you watch, a title is marked watched at 92% or at the end, the next episode starts automatically, and a Now Playing bar in Reel can pause, seek or skip.
 - **Tidies up.** Right-click to mark something watched, show it in the file manager, or move it (and its release folder) to the Trash.
 - **Voice and automation (macOS).** Siri, Shortcuts and Spotlight know Reel's actions: "Play Pioneer One in Reel", "Continue watching in Reel", "Search Reel", "Pause Reel", "Next episode in Reel". Any launcher, script or assistant can do the same through links: `reel://play?title=metropolis`, `reel://open?title=…`, `reel://search?q=…`, `reel://continue`, `reel://pause`, `reel://next`, `reel://stop`.
 - **Feels like a streaming app.** On the Mac, a card's artwork grows into the details panel and back, cards tilt toward the pointer, the banner rotates through featured titles with a slow drift, and each title tints the page with its own colour. Reduce Motion turns the movement off.

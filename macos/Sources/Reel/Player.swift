@@ -102,15 +102,25 @@ final class Player {
             return
         }
         guard !launching else { return }
-        guard FileManager.default.isExecutableFile(atPath: Paths.iinaCLI) else { NSWorkspace.shared.open(item.url); return }
+        // IINA if it's installed; otherwise plain mpv, driven the same way (as on Windows and Linux).
+        let exe: String, args: [String]
+        if FileManager.default.isExecutableFile(atPath: Paths.iinaCLI) {
+            exe = Paths.iinaCLI
+            args = ["--no-stdin", "--mpv-fs=yes", "--mpv-input-ipc-server=\(sockPath)", item.url.path]
+        } else if let mpv = Shell.tool("mpv") {
+            exe = mpv
+            args = ["--fs", "--force-window=immediate", "--keep-open=yes", "--input-ipc-server=\(sockPath)",
+                    "--save-position-on-quit=yes", "--watch-later-directory=\(Paths.watchLater.path)", item.url.path]
+        } else {
+            Player.askForPlayer(item)
+            return
+        }
         launching = true
         defer { launching = false }
         try? FileManager.default.removeItem(atPath: sockPath)
-        var args = ["--no-stdin", "--mpv-fs=yes", "--mpv-input-ipc-server=\(sockPath)"]
-        args.append(item.url.path)
         seekToStart = fromStart
         let p = Process()
-        p.executableURL = URL(fileURLWithPath: Paths.iinaCLI)
+        p.executableURL = URL(fileURLWithPath: exe)
         p.arguments = args
         p.standardInput = FileHandle.nullDevice
         p.standardOutput = FileHandle.nullDevice
@@ -139,6 +149,21 @@ final class Player {
         else { socket?.send(["get_property", "path"]) { [weak self] r in
             if let path = r["data"] as? String, let item = self?.lib?.item(atPath: path) { self?.current = item }
         } }
+    }
+
+    /// Neither IINA nor mpv: say what's needed instead of handing an MKV to QuickTime.
+    static func askForPlayer(_ item: Item) {
+        let a = NSAlert()
+        a.messageText = "Reel needs a video player"
+        a.informativeText = "Install IINA (recommended) or mpv to play videos with Reel's audio and subtitle choices, progress and next-episode playback. With Homebrew: brew install --cask iina"
+        a.addButton(withTitle: "Get IINA")
+        a.addButton(withTitle: "Open in Default App")
+        a.addButton(withTitle: "Cancel")
+        switch a.runModal() {
+        case .alertFirstButtonReturn: NSWorkspace.shared.open(URL(string: "https://iina.io")!)
+        case .alertSecondButtonReturn: NSWorkspace.shared.open(item.url)
+        default: break
+        }
     }
 
     func togglePause() { socket?.send(["cycle", "pause"]) }
