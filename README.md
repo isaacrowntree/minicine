@@ -8,7 +8,7 @@
 
 ### ▶ [Docs and downloads](https://isaacrowntree.com/reel/)
 
-[![Opening a title: the card's artwork grows out of its row into the details page, whose description, cast and audio and subtitle choices settle in around it](docs/zoom.gif)](https://isaacrowntree.com/reel/)
+[![Opening a title: the card's artwork grows out of its row into the details page, whose description, cast and audio and subtitle choices settle in around it](docs/zoom-2.gif)](https://isaacrowntree.com/reel/)
 
 *Opening a title: the card's artwork grows into the details page. The library is a set of placeholder files named after public-domain and freely licensed films (`docs/demo/make-demo-library.sh`); artwork comes from Cinemeta.*
 
