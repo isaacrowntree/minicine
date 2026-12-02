@@ -11,6 +11,41 @@ struct Probe: Codable, Hashable, Sendable {
     var channels: Int
     var audioLangs: [String]
     var subs: Int
+    var tracks: [Track]?
+}
+
+/// One audio or subtitle stream. `n` is its 1-based position among streams of its type (= mpv's aid/sid).
+struct Track: Codable, Hashable, Sendable, Identifiable {
+    var type: String          // "audio" | "sub"
+    var n: Int
+    var lang: String
+    var title: String
+    var codec: String
+    var channels: Int
+    var isDefault: Bool
+    var forced: Bool
+    var id: String { "\(type)\(n)" }
+
+    static let langNames = ["jpn": "Japanese", "ja": "Japanese", "eng": "English", "en": "English", "spa": "Spanish", "es": "Spanish",
+                            "fre": "French", "fra": "French", "ger": "German", "deu": "German", "ita": "Italian", "por": "Portuguese",
+                            "kor": "Korean", "chi": "Chinese", "zho": "Chinese", "hin": "Hindi", "tam": "Tamil", "tel": "Telugu",
+                            "rus": "Russian", "ara": "Arabic", "und": "Unknown language"]
+    var language: String { lang.isEmpty ? "Unknown language" : Track.langNames[lang.lowercased()] ?? lang.uppercased() }
+    var isJapanese: Bool { ["jpn", "ja", "jp"].contains(lang.lowercased()) || title.lowercased().contains("japanese") }
+    var isEnglish: Bool { ["eng", "en"].contains(lang.lowercased()) || title.lowercased().contains("english") }
+    var label: String {
+        var parts = [language]
+        let codecName = ["aac": "AAC", "ac3": "Dolby Digital", "eac3": "Dolby Digital+", "truehd": "TrueHD", "dts": "DTS", "flac": "FLAC",
+                         "opus": "Opus", "ass": "ASS", "subrip": "SRT", "hdmv_pgs_subtitle": "PGS", "mov_text": "Text"][codec] ?? codec.uppercased()
+        if type == "audio" { parts.append("\(codecName) \(channels >= 8 ? "7.1" : channels >= 6 ? "5.1" : channels == 1 ? "mono" : "stereo")") }
+        else { parts.append(codecName) }
+        if !title.isEmpty && title.lowercased() != language.lowercased() { parts.insert("“\(title)”", at: 1) }
+        if forced { parts.append("forced") }
+        if isDefault { parts.append("default") }
+        return parts.joined(separator: " · ")
+    }
+    /// Stable description used to match tracks across files.
+    var key: String { "\(lang.lowercased())|\(title.lowercased())|\(codec)" }
 }
 
 enum Kind: String, Codable, Sendable { case movie, episode, video }
@@ -51,11 +86,17 @@ struct Item: Identifiable, Hashable, Sendable {
     var added: Date
     var resume: Double
     var lastPlayed: Date?
+    var watched = false
+
+    var audioTracks: [Track] { probe.tracks?.filter { $0.type == "audio" } ?? [] }
+    var subTracks: [Track] { probe.tracks?.filter { $0.type == "sub" } ?? [] }
+    /// Same signature = same track layout (typically the same release group / series).
+    var trackSignature: String { md5((probe.tracks ?? []).map { "\($0.type):\($0.lang.lowercased())|\($0.title.lowercased())|\($0.forced)" }.joined(separator: "\n")) }
 
     var showKey: String? { kind == .episode ? Item.normalize(title) : nil }
     var metaKey: String { kind == .episode ? "tv:\(showKey!)" : "movie:\(title.lowercased())|\(year.map(String.init) ?? "")" }
     var progress: Double { probe.duration > 0 ? min(1, resume / probe.duration) : 0 }
-    var inProgress: Bool { progress > 0.02 && progress < 0.95 }
+    var inProgress: Bool { progress > 0.02 && progress < 0.92 }
     var res: String {
         let w = probe.width, h = probe.height
         return w >= 3200 || h >= 2000 ? "4K" : w >= 1800 || h >= 1000 ? "HD" : w >= 1200 ? "720p" : "SD"

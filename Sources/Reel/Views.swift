@@ -30,6 +30,7 @@ struct ContentView: View {
     @State private var detail: Title?
     @State private var lastFocus: Cell?
     @State private var size = CGSize(width: 1400, height: 900)
+    @State private var trashing: Title?
     @FocusState private var focus: Cell?
     @FocusState private var searchFocused: Bool
 
@@ -75,15 +76,25 @@ struct ContentView: View {
             }
             topBar
             if let d = detail {
-                DetailView(title: lib.titles.first { $0.id == d.id } ?? d, close: closeDetail)
+                DetailView(title: lib.titles.first { $0.id == d.id } ?? d, close: closeDetail, trash: { trashing = $0 })
                     .transition(.opacity)
             }
-            if let t = lib.toast {
-                VStack { Spacer(); Toast(text: t).padding(.bottom, 30) }.transition(.move(edge: .bottom).combined(with: .opacity))
+            VStack(spacing: 12) {
+                Spacer()
+                if let t = lib.toast { Toast(text: t).transition(.move(edge: .bottom).combined(with: .opacity)) }
+                if lib.player.isActive && detail == nil { NowPlayingBar().transition(.move(edge: .bottom).combined(with: .opacity)) }
             }
+            .padding(.bottom, 24)
         }
         .animation(.easeOut(duration: 0.18), value: detail?.id)
         .animation(.easeOut(duration: 0.2), value: lib.toast)
+        .animation(.easeOut(duration: 0.2), value: lib.player.isActive)
+        .confirmationDialog("Move “\(trashing?.displayTitle ?? "")” to the Trash?", isPresented: Binding(get: { trashing != nil }, set: { if !$0 { trashing = nil } }), presenting: trashing) { t in
+            Button("Move to Trash", role: .destructive) {
+                if detail?.id == t.id { closeDetail() }
+                lib.trash(t.type == .show ? t.episodes : [t.item])
+            }
+        } message: { t in Text(lib.trashDescription(t.type == .show ? t.episodes : [t.item])) }
         .ignoresSafeArea()
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         .onMoveCommand { move($0, built.rows) }
@@ -114,7 +125,7 @@ struct ContentView: View {
             let type: TitleType = tab == .movie ? .movie : tab == .show ? .show : .video
             sections = [(tab.rawValue, all.filter { $0.type == type }.sorted { $0.added > $1.added }, false)]
         } else {
-            let cont = all.filter { $0.item.inProgress }.sorted { ($0.played ?? .distantPast) > ($1.played ?? .distantPast) }
+            let cont = all.filter { $0.item.inProgress || ($0.type == .show && $0.played != nil && !$0.item.watched && $0.episodes.contains(where: \.watched)) }.sorted { ($0.played ?? .distantPast) > ($1.played ?? .distantPast) }
             let features = all.filter { $0.type != .video }
             let recent = features.sorted { $0.added > $1.added }
             hero = cont.first ?? recent.first ?? all.first
@@ -180,6 +191,7 @@ struct ContentView: View {
             .onTapGesture { focus = cell; open(t) }
             .onKeyPress(.return) { open(t); return .handled }
             .onKeyPress(.space) { open(t); return .handled }
+            .contextMenu { TitleMenu(title: t, info: { open(t) }, trash: { trashing = t }) }
             .id(cell)
     }
 
@@ -283,6 +295,9 @@ struct CardView: View {
                 .overlay(alignment: .topLeading) {
                     if it.fancy { Badges(item: it, max: 2, solid: true).padding(8) }
                 }
+                .overlay(alignment: .topTrailing) {
+                    if allWatched { WatchedTick().padding(8) }
+                }
                 .overlay(alignment: .bottom) {
                     if it.inProgress { ProgressBar(value: it.progress) }
                 }
@@ -306,8 +321,15 @@ struct CardView: View {
         .onHover { hover = $0 }
     }
 
+    private var allWatched: Bool {
+        title.type == .show ? title.episodes.allSatisfy(\.watched) : title.item.watched
+    }
+
     private var leftText: String {
-        if title.type == .show { return "\(title.episodes.count) episode\(title.episodes.count == 1 ? "" : "s")" }
+        if title.type == .show {
+            let w = title.episodes.filter(\.watched).count
+            return "\(title.episodes.count) episode\(title.episodes.count == 1 ? "" : "s")" + (w > 0 && w < title.episodes.count ? " · \(w) watched" : "")
+        }
         return title.displayYear.map(String.init) ?? ""
     }
     private var rightText: String {
@@ -445,6 +467,7 @@ struct HeroView: View {
 struct DetailView: View {
     let title: Title
     let close: () -> Void
+    let trash: (Title) -> Void
     @Environment(Library.self) private var lib
     @FocusState private var f: Int?   // -1 = primary button, 0... = episodes
 
@@ -472,6 +495,13 @@ struct DetailView: View {
                                     Pill(label: "From the start", icon: "arrow.counterclockwise") { lib.play(it, fromStart: true) }
                                 }
                                 Pill(label: "Show in Finder", icon: "folder") { lib.reveal(it) }
+                                Menu {
+                                    TitleMenu(title: title, info: nil, trash: { trash(title) })
+                                } label: {
+                                    Image(systemName: "ellipsis").font(.system(size: 15, weight: .bold)).frame(width: 40, height: 40)
+                                        .background(Color.white.opacity(0.15), in: RoundedRectangle(cornerRadius: 7))
+                                }
+                                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                             }
                         }
                         .padding(36)
@@ -486,6 +516,9 @@ struct DetailView: View {
                         MetaLine(title: title, full: true)
                         if let o = title.meta?.overview {
                             Text(o).font(.system(size: 15)).foregroundStyle(.white.opacity(0.85)).frame(maxWidth: 680, alignment: .leading)
+                        }
+                        if it.audioTracks.count > 1 || it.subTracks.count > 0 {
+                            TrackPanel(item: it, isShow: title.type == .show)
                         }
                         if title.type != .show {
                             VStack(alignment: .leading, spacing: 6) {
@@ -528,6 +561,13 @@ struct DetailView: View {
                 EpisodeRow(item: e, focused: f == i)
                     .focusable().focusEffectDisabled().focused($f, equals: i)
                     .onTapGesture { lib.play(e) }
+                    .contextMenu {
+                        Button("Play") { lib.play(e) }
+                        if e.inProgress { Button("Play from the Start") { lib.play(e, fromStart: true) } }
+                        Button(e.watched ? "Mark as Unwatched" : "Mark as Watched") { lib.setWatched([e], !e.watched) }
+                        Divider()
+                        Button("Show in Finder") { lib.reveal(e) }
+                    }
                     .onKeyPress(.return) { lib.play(e); return .handled }
                 Divider().overlay(Color.white.opacity(0.08))
             }
@@ -548,7 +588,10 @@ struct EpisodeRow: View {
                 .overlay(alignment: .bottom) { if item.inProgress { ProgressBar(value: item.progress) } }
                 .clipShape(RoundedRectangle(cornerRadius: 5))
             VStack(alignment: .leading, spacing: 4) {
-                Text(item.epLabel).font(.system(size: 15, weight: .semibold))
+                HStack(spacing: 8) {
+                    Text(item.epLabel).font(.system(size: 15, weight: .semibold))
+                    if item.watched { WatchedTick(size: 15) }
+                }
                 Text("\(formatDuration(item.probe.duration)) · \(item.res)\(item.probe.hdr.isEmpty ? "" : " · " + item.probe.hdr) · \(item.probe.bitDepth)-bit \(item.codecName)\(item.probe.audioLangs.count > 1 ? " · " + item.probe.audioLangs.joined(separator: "/") : "")")
                     .font(.system(size: 13)).foregroundStyle(Color.dim)
             }

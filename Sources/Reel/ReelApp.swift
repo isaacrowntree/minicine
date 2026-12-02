@@ -5,6 +5,8 @@ struct ReelApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
     @State private var lib = Library()
 
+    init() { Diagnostics.dumpTracksIfAsked() }
+
     var body: some Scene {
         Window("Reel", id: "main") {
             ContentView()
@@ -34,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct SettingsView: View {
     @Environment(Library.self) private var lib
     @State private var selection: URL?
+    @AppStorage("autoplayNext") private var autoplayNext = true
 
     var body: some View {
         Form {
@@ -48,13 +51,22 @@ struct SettingsView: View {
                         .disabled(selection == nil || lib.roots.count <= 1)
                 }
             }
+            Section("Playback") {
+                Toggle("Play the next episode automatically", isOn: $autoplayNext)
+                LabeledContent("Remembered track patterns") {
+                    HStack {
+                        Text("\(lib.rulesByPattern.count)")
+                        Button("Forget All") { lib.forgetTrackRules() }.disabled(lib.rulesByPattern.isEmpty && lib.rulesByShow.isEmpty)
+                    }
+                }
+            }
             Section {
-                Text("Artwork and descriptions come from Cinemeta (free, no account). Only titles are looked up, never files. Playback opens in IINA.")
+                Text("Anime defaults to Japanese audio with full English subtitles. Change the tracks on any title (or in IINA while it plays) and Reel uses that choice for every file with the same track pattern. Artwork comes from Cinemeta (titles only are looked up).")
                     .font(.callout).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
-        .frame(width: 480, height: 360)
+        .frame(width: 520, height: 500)
     }
 
     private func addFolder() {

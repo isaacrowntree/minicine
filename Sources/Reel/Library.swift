@@ -79,10 +79,19 @@ final class Library {
     }
 
     private struct Cache: Codable { var probes: [String: Probe] = [:]; var meta: [String: Meta?] = [:] }
-    private struct State: Codable { var played: [String: Double] = [:] }
+    private struct State: Codable {
+        var played: [String: Double] = [:]
+        var watched: [String: Double]? = [:]
+        var rulesByPattern: [String: TrackRule]? = [:]
+        var rulesByShow: [String: TrackRule]? = [:]
+    }
 
     @ObservationIgnored private var cache = Cache()
     @ObservationIgnored private var played: [String: Double] = [:]
+    @ObservationIgnored private var watched: [String: Double] = [:]
+    private(set) var rulesByPattern: [String: TrackRule] = [:]
+    private(set) var rulesByShow: [String: TrackRule] = [:]
+    let player = Player()
     @ObservationIgnored private var stream: FSEventStreamRef?
     @ObservationIgnored private var rescanPending = false
     @ObservationIgnored private var debounce: Task<Void, Never>?
@@ -93,13 +102,22 @@ final class Library {
     static let minSeconds = 30.0
 
     init() {
-        let saved = UserDefaults.standard.stringArray(forKey: "roots") ?? [Paths.home.appending(path: "Downloads").path]
+        // REEL_DIRS=a:b overrides the saved folders for this run only (used for testing).
+        let env = ProcessInfo.processInfo.environment["REEL_DIRS"]?.split(separator: ":").map(String.init)
+        let saved = env ?? UserDefaults.standard.stringArray(forKey: "roots") ?? [Paths.home.appending(path: "Downloads").path]
         roots = saved.map { URL(fileURLWithPath: $0) }
         let fm = FileManager.default
         try? fm.createDirectory(at: Paths.thumbs, withIntermediateDirectories: true)
         try? fm.createDirectory(at: Paths.art, withIntermediateDirectories: true)
         if let d = try? Data(contentsOf: Paths.cache), let c = try? JSONDecoder().decode(Cache.self, from: d) { cache = c }
-        if let d = try? Data(contentsOf: Paths.state), let s = try? JSONDecoder().decode(State.self, from: d) { played = s.played }
+        if let d = try? Data(contentsOf: Paths.state), let s = try? JSONDecoder().decode(State.self, from: d) {
+            played = s.played
+            watched = s.watched ?? [:]
+            rulesByPattern = s.rulesByPattern ?? [:]
+            rulesByShow = s.rulesByShow ?? [:]
+        }
+        signal(SIGPIPE, SIG_IGN)
+        player.lib = self
         Task {
             await scan()
             startWatching()
@@ -115,7 +133,7 @@ final class Library {
         scanning = true
         let roots = self.roots
         let files = await Task.detached(priority: .utility) { Library.walk(roots) }.value
-        let missing = files.filter { cache.probes[$0.key] == nil }
+        let missing = files.filter { cache.probes[$0.key]?.tracks == nil }
         let probed = await Library.probeAll(missing.map(\.url))
         for f in missing { if let p = probed[f.url] { cache.probes[f.key] = p } }
 
@@ -128,7 +146,7 @@ final class Library {
             let id = Library.id(for: f.url.path)
             out.append(Item(id: id, url: f.url, title: parsed.title, year: parsed.year, season: parsed.season,
                             episode: parsed.episode, kind: parsed.kind, probe: p, size: f.size, added: f.created,
-                            resume: Library.resume(for: f.url.path), lastPlayed: playedDate(id)))
+                            resume: Library.resume(for: f.url.path), lastPlayed: playedDate(id), watched: watched[id] != nil))
         }
         items = out
         rebuild()
@@ -197,6 +215,17 @@ final class Library {
         let fmt = j["format"] as? [String: Any] ?? [:]
         var langs: [String] = []
         for a in audio { if let l = (a["tags"] as? [String: Any])?["language"] as? String, !langs.contains(l) { langs.append(l) } }
+        var tracks: [Track] = []
+        for type in ["audio", "subtitle"] {
+            for (i, st) in streams.filter({ str($0, "codec_type") == type }).enumerated() {
+                let tags = st["tags"] as? [String: Any] ?? [:]
+                let disp = st["disposition"] as? [String: Any] ?? [:]
+                tracks.append(Track(type: type == "audio" ? "audio" : "sub", n: i + 1,
+                                    lang: tags["language"] as? String ?? "", title: (tags["title"] as? String ?? "").trimmed,
+                                    codec: str(st, "codec_name"), channels: st["channels"] as? Int ?? 0,
+                                    isDefault: (disp["default"] as? Int ?? 0) == 1, forced: (disp["forced"] as? Int ?? 0) == 1))
+            }
+        }
         return Probe(
             duration: Double(str(fmt, "duration")) ?? Double(str(v, "duration")) ?? 0,
             width: v["width"] as? Int ?? 0, height: v["height"] as? Int ?? 0,
@@ -204,7 +233,8 @@ final class Library {
             hdr: dv ? "DV" : trc == "smpte2084" ? "HDR10" : trc == "arib-std-b67" ? "HLG" : "",
             channels: audio.map { $0["channels"] as? Int ?? 0 }.max() ?? 0,
             audioLangs: langs,
-            subs: streams.filter { str($0, "codec_type") == "subtitle" }.count)
+            subs: streams.filter { str($0, "codec_type") == "subtitle" }.count,
+            tracks: tracks)
     }
 
     /// IINA (mpv) keeps resume points in watch_later/<MD5(path) uppercased>, with a `start=` line.
@@ -220,7 +250,13 @@ final class Library {
     /// Called when the app comes back to the front (e.g. after closing IINA).
     func refreshResume() {
         guard loaded else { return }
-        items = items.map { var i = $0; i.resume = Library.resume(for: i.url.path); i.lastPlayed = playedDate(i.id); return i }
+        items = items.map {
+            var i = $0
+            i.resume = Library.resume(for: i.url.path)
+            i.lastPlayed = playedDate(i.id)
+            i.watched = watched[i.id] != nil
+            return i
+        }
         rebuild()
     }
 
@@ -253,11 +289,10 @@ final class Library {
 
     static func nextEpisode(_ eps: [Item]) -> Item {
         if let ip = eps.filter(\.inProgress).max(by: { ($0.lastPlayed ?? .distantPast) < ($1.lastPlayed ?? .distantPast) }) { return ip }
-        if let last = eps.filter({ $0.lastPlayed != nil }).max(by: { $0.lastPlayed! < $1.lastPlayed! }),
-           let i = eps.firstIndex(of: last) {
-            return i + 1 < eps.count ? eps[i + 1] : last
+        if let i = eps.lastIndex(where: { $0.watched || $0.lastPlayed != nil }) {
+            return eps[(i + 1)...].first { !$0.watched } ?? eps[i]
         }
-        return eps[0]
+        return eps.first { !$0.watched } ?? eps[0]
     }
 
     private func meta(_ it: Item) -> Meta? { cache.meta[it.metaKey] ?? nil }
@@ -265,22 +300,113 @@ final class Library {
     // MARK: Actions
 
     func play(_ item: Item, fromStart: Bool = false) {
-        if FileManager.default.isExecutableFile(atPath: Paths.iinaCLI) {
-            var args = ["--no-stdin", "--mpv-fs=yes"]
-            if fromStart { args.append("--mpv-start=0") }
-            args.append(item.url.path)
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: Paths.iinaCLI)
-            p.arguments = args
-            p.standardInput = FileHandle.nullDevice
-            try? p.run()
-        } else {
-            NSWorkspace.shared.open(item.url)
-        }
+        markPlayed(item)
+        showToast("Opening \(item.kind == .episode ? "\(item.title) \(item.epLabel)" : item.title) in IINA")
+        Task { await player.play(item, fromStart: fromStart) }
+    }
+
+    func markPlayed(_ item: Item) {
         played[item.id] = Date().timeIntervalSince1970 * 1000
         saveState()
-        refreshResume()
-        showToast("Opening \(item.kind == .episode ? "\(item.title) \(item.epLabel)" : item.title) in IINA")
+        update(item.id) { $0.lastPlayed = Date() }
+    }
+
+    func item(atPath path: String) -> Item? { items.first { $0.url.path == path } }
+
+    func episode(after item: Item) -> Item? {
+        guard let key = item.showKey, let show = titles.first(where: { $0.id == "show:" + key }),
+              let i = show.episodes.firstIndex(where: { $0.id == item.id }), i + 1 < show.episodes.count else { return nil }
+        return show.episodes[i + 1]
+    }
+
+    func isWatched(_ id: String) -> Bool { watched[id] != nil }
+
+    func setWatched(_ list: [Item], _ on: Bool) {
+        for it in list {
+            if on { watched[it.id] = Date().timeIntervalSince1970 * 1000 } else { watched[it.id] = nil }
+        }
+        saveState()
+        let ids = Set(list.map(\.id))
+        items = items.map { var i = $0; if ids.contains(i.id) { i.watched = on }; return i }
+        rebuild()
+    }
+
+    /// Live position from the player, so progress bars move while you watch.
+    func setLiveResume(_ id: String, _ t: Double) {
+        guard let i = items.firstIndex(where: { $0.id == id }), abs(items[i].resume - t) >= 5 else { return }
+        items[i].resume = t
+        rebuild()
+    }
+
+    private func update(_ id: String, _ f: (inout Item) -> Void) {
+        guard let i = items.firstIndex(where: { $0.id == id }) else { return }
+        f(&items[i])
+        rebuild()
+    }
+
+    /// Moves the files to the Trash. A release folder (not one of the library roots) goes too once nothing else in it is a video.
+    func trash(_ list: [Item]) {
+        let fm = FileManager.default
+        let going = Set(list.map { $0.url.standardizedFileURL.path })
+        var targets: [URL] = []
+        let rootPaths = Set(roots.map { $0.standardizedFileURL.path })
+        for it in list {
+            let parent = it.url.deletingLastPathComponent().standardizedFileURL
+            let otherVideos = (try? fm.contentsOfDirectory(at: parent, includingPropertiesForKeys: nil))?.contains {
+                Library.videoExt.contains($0.pathExtension.lowercased()) && !going.contains($0.standardizedFileURL.path)
+            } ?? true
+            let target = !rootPaths.contains(parent.path) && !otherVideos ? parent : it.url
+            if !targets.contains(target) { targets.append(target) }
+        }
+        NSWorkspace.shared.recycle(targets) { [weak self] _, err in
+            Task { @MainActor in
+                if let err { self?.showToast("Couldn’t move to Trash: \(err.localizedDescription)") }
+                else { self?.showToast("Moved \(list.count == 1 ? list[0].title : "\(list.count) files") to the Trash") }
+                await self?.scan()
+            }
+        }
+    }
+
+    /// What will be removed, for the confirmation dialog.
+    func trashDescription(_ list: [Item]) -> String {
+        let size = ByteCountFormatter.string(fromByteCount: list.map(\.size).reduce(0, +), countStyle: .file)
+        return "\(list.count) file\(list.count == 1 ? "" : "s"), \(size). You can restore from the Trash."
+    }
+
+    // MARK: Audio / subtitle choice
+
+    /// What Reel will ask IINA to play, and why.
+    func trackChoice(_ item: Item) -> TrackChoice {
+        TrackPicker.choose(item, pattern: rulesByPattern[item.trackSignature], show: item.showKey.flatMap { rulesByShow[$0] })
+    }
+
+    /// Remembers a choice for this exact track pattern (and for the show, as a looser fallback).
+    func setTrackRule(_ item: Item, audio: Track?, sub: Track?, subOff: Bool) {
+        let rule = TrackRule(audio: audio.map(TrackRef.init), sub: subOff ? nil : sub.map(TrackRef.init), subOff: subOff)
+        rulesByPattern[item.trackSignature] = rule
+        if let k = item.showKey { rulesByShow[k] = rule }
+        saveState()
+    }
+
+    func clearTrackRule(_ item: Item) {
+        rulesByPattern[item.trackSignature] = nil
+        if let k = item.showKey { rulesByShow[k] = nil }
+        saveState()
+    }
+
+    func forgetTrackRules() {
+        rulesByPattern = [:]
+        rulesByShow = [:]
+        saveState()
+    }
+
+    /// Track change made inside IINA while playing: remember it the same way.
+    func learnTracks(_ item: Item, aid: Int?, sid: Int?) {
+        let a = item.audioTracks.first { $0.n == aid }
+        let s = item.subTracks.first { $0.n == sid }
+        let current = trackChoice(item)
+        guard a?.n != current.audio?.n || s?.n != current.sub?.n || (sid == nil) != current.subOff else { return }
+        setTrackRule(item, audio: a ?? current.audio, sub: s, subOff: sid == nil)
     }
 
     func reveal(_ item: Item) { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
@@ -322,7 +448,8 @@ final class Library {
     }
 
     private func saveState() {
-        try? JSONEncoder().encode(State(played: played)).write(to: Paths.state, options: .atomic)
+        let st = State(played: played, watched: watched, rulesByPattern: rulesByPattern, rulesByShow: rulesByShow)
+        try? JSONEncoder().encode(st).write(to: Paths.state, options: .atomic)
     }
 
     // MARK: Artwork & descriptions (Cinemeta: free, no API key; images via metahub)
