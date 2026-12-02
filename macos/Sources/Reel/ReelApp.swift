@@ -3,7 +3,7 @@ import SwiftUI
 @main
 struct ReelApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
-    @State private var lib = Library()
+    @State private var lib = Shared.library
 
     init() {
         Diagnostics.dumpTracksIfAsked()
@@ -18,6 +18,7 @@ struct ReelApp: App {
                 .environment(lib)
                 .preferredColorScheme(.dark)
                 .frame(minWidth: 1000, minHeight: 640)
+                .onOpenURL { Links.handle($0) }
         }
         .windowStyle(.hiddenTitleBar)
         .windowBackgroundDragBehavior(.enabled)

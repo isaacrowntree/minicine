@@ -106,7 +106,7 @@ struct Artwork: View {
         Color.panel
             .overlay {
                 if let img = store.images[key] {
-                    if reveal { Image(nsImage: img).resizable().scaledToFill().modifier(Reveal()) }
+                    if reveal { Image(nsImage: img).resizable().scaledToFill().modifier(Reveal(key: key)) }
                     else { Image(nsImage: img).resizable().scaledToFill() }
                 } else {
                     Shimmer()

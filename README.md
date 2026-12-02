@@ -4,6 +4,8 @@ A poster-wall browser for the videos already on your computer, for macOS, Window
 
 ![Reel's home screen: a banner for Pioneer One with its title logo, a Resume S1 · E3 button, and rows of film and show cards with progress bars](docs/screenshots/macos-home.png)
 
+![Opening a title: the card's artwork grows out of its row into the details panel, whose description, cast and audio and subtitle choices settle in around it](docs/zoom.gif)
+
 <sub>Screenshots use a demo library of placeholder files named after public-domain and freely licensed films (`docs/demo/make-demo-library.sh`).</sub>
 
 ## What it does
@@ -14,10 +16,14 @@ A poster-wall browser for the videos already on your computer, for macOS, Window
 - **Picks your audio and subtitles.** Anime plays in Japanese with the full English subtitles, even when the file defaults to the English dub or to a "Signs & Songs" track. Other non-English films get full English subtitles. Change either on a title's page (or in the player while it plays) and Reel uses your choice for every file with the same set of tracks, which in practice means the rest of that release or series.
 - **Works with the player instead of around it.** Reel talks to the player over mpv's control socket: one player window is reused, progress bars move while you watch, a title is marked watched at 92% or at the end, the next episode starts automatically, and a Now Playing bar in Reel can pause, seek or skip.
 - **Tidies up.** Right-click to mark something watched, show it in the file manager, or move it (and its release folder) to the Trash.
+- **Voice and automation (macOS).** Siri, Shortcuts and Spotlight know Reel's actions: "Play Pioneer One in Reel", "Continue watching in Reel", "Search Reel", "Pause Reel", "Next episode in Reel". Any launcher, script or assistant can do the same through links: `reel://play?title=metropolis`, `reel://open?title=…`, `reel://search?q=…`, `reel://continue`, `reel://pause`, `reel://next`, `reel://stop`.
+- **Feels like a streaming app.** On the Mac, a card's artwork grows into the details panel and back, cards tilt toward the pointer, the banner rotates through featured titles with a slow drift, and each title tints the page with its own colour. Reduce Motion turns the movement off.
 
 | A show | A film |
 |---|---|
 | ![Pioneer One's page: logo, Continue S1 · E3, cast and genres, audio and subtitle pickers, and a list of six episodes with names, descriptions and watched ticks](docs/screenshots/macos-show.png) | ![Night of the Living Dead's page: logo, 4K HDR10 10-bit 5.1 badges, description, cast, director, audio and subtitle pickers](docs/screenshots/macos-film.png) |
+
+![The Linux app: the same home screen with a Metropolis banner, in a GNOME window](docs/screenshots/linux-home.png)
 
 ## Platforms
 
@@ -36,11 +42,11 @@ All three need **ffmpeg** (for ffprobe and thumbnails) and an mpv-based player.
 ### macOS
 
 ```sh
-brew install ffmpeg mpv && brew install --cask iina
+brew install ffmpeg mpv xcodegen && brew install --cask iina
 macos/build.sh install        # builds Reel.app into ~/Applications
 ```
 
-Needs Xcode 16 or later (Swift 6). mpv is used for HDR-correct thumbnails; IINA plays.
+Needs Xcode 16 or later. The build goes through Xcode (XcodeGen writes the project from `macos/project.yml`) because that's what registers Reel's actions with Siri and Shortcuts; `swift build` in `macos/` also works for a quick check. mpv is used for HDR-correct thumbnails; IINA plays.
 
 ### Windows and Linux, with Docker (any OS)
 
@@ -49,7 +55,7 @@ docker build -t reel-build docker/
 docker run --rm -v "$PWD:/src" -v reel-nuget:/root/.nuget reel-build ./docker/build.sh
 ```
 
-Results land in `dist/`. See [`windows/README.md`](windows/README.md) and [`linux/README.md`](linux/README.md) for building without Docker, runtime packages and where data is kept.
+Results land in `dist/`: zips for Windows and tarballs for Linux, each for x64 and arm64. See [`windows/README.md`](windows/README.md) and [`linux/README.md`](linux/README.md) for building without Docker, runtime packages and where data is kept.
 
 ## Tests
 

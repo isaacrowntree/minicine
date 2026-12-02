@@ -63,6 +63,7 @@ public partial class MainWindow : Window
         }
         SettingsButton.Click += (_, _) => OpenSettings();
         Search.TextChanged += (_, _) => OnSearchChanged();
+        ClearSearch.Click += (_, _) => { Search.Text = ""; Search.Focus(); };
         Search.GotKeyboardFocus += (_, _) => UpdateSearchHints();
         Search.LostKeyboardFocus += (_, _) => UpdateSearchHints();
         Page.AddHandler(RequestBringIntoViewEvent, new RequestBringIntoViewEventHandler(OnPageBringIntoView));
@@ -330,6 +331,7 @@ public partial class MainWindow : Window
     {
         SearchHint.Visibility = Search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         SlashHint.Visibility = Search.Text.Length == 0 && !Search.IsKeyboardFocused ? Visibility.Visible : Visibility.Collapsed;
+        ClearSearch.Visibility = Search.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     void FocusSearch() { Search.Focus(); Search.SelectAll(); }

@@ -152,8 +152,7 @@ final class Library {
                             episode: parsed.episode, kind: parsed.kind, probe: p, size: f.size, added: f.created,
                             resume: Library.resume(for: f.url.path), lastPlayed: playedDate(id), watched: watched[id] != nil))
         }
-        items = out
-        rebuild()
+        if out != items { items = out; rebuild(); ReelShortcuts.updateAppShortcutParameters() }
         saveCache()
         loaded = true
         scanning = false
@@ -254,13 +253,16 @@ final class Library {
     /// Called when the app comes back to the front (e.g. after closing IINA).
     func refreshResume() {
         guard loaded else { return }
-        items = items.map {
+        let next = items.map {
             var i = $0
             i.resume = Library.resume(for: i.url.path)
             i.lastPlayed = playedDate(i.id)
             i.watched = watched[i.id] != nil
             return i
         }
+        // Coming back to the app shouldn't redraw anything unless something actually changed.
+        guard next != items else { return }
+        items = next
         rebuild()
     }
 

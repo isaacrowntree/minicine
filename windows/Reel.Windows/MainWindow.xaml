@@ -47,6 +47,11 @@
                             BorderBrush="#809A9AA3" BorderThickness="1" CornerRadius="3" IsHitTestVisible="False">
                         <TextBlock Text="/" FontSize="11" FontWeight="Medium" Foreground="{StaticResource DimBrush}" />
                     </Border>
+                    <Button x:Name="ClearSearch" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,6,0"
+                            Style="{StaticResource CircleButton}" Width="22" Height="22" Background="Transparent"
+                            ToolTip="Clear search" AutomationProperties.Name="Clear search" Visibility="Collapsed">
+                        <TextBlock Text="&#xE711;" FontFamily="{StaticResource IconFont}" FontSize="10" Foreground="{StaticResource DimBrush}" />
+                    </Button>
                 </Grid>
                 <TextBlock x:Name="ScanningText" DockPanel.Dock="Right" Text="Scanning…" Foreground="{StaticResource DimBrush}"
                            VerticalAlignment="Center" Margin="0,0,16,0" Visibility="Collapsed" />

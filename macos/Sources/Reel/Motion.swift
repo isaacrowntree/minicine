@@ -82,8 +82,9 @@ struct Shimmer: View {
     }
 }
 
-/// Images sharpen into place instead of popping in.
+/// Images sharpen into place instead of popping in (only the first time each image is shown).
 struct Reveal: ViewModifier {
+    var key: String? = nil
     @State private var shown = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.reelStatic) private var isStatic
@@ -93,13 +94,24 @@ struct Reveal: ViewModifier {
             .blur(radius: on || reduceMotion ? 0 : 14)
             .scaleEffect(on || reduceMotion ? 1 : 1.05)
             .opacity(on ? 1 : 0)
-            .onAppear { withAnimation(.easeOut(duration: 0.55)) { shown = true } }
+            .onAppear {
+                if let key, !Shown.first("reveal:" + key) { shown = true; return }
+                withAnimation(.easeOut(duration: 0.55)) { shown = true }
+            }
     }
 }
 
-/// Cards and rows drift up into place, one after another.
+/// Things that have already animated in this session (so returning to the app or re-laying-out rows never replays it).
+@MainActor enum Shown {
+    static var keys = Set<String>()
+    /// True the first time `key` is seen.
+    static func first(_ key: String) -> Bool { keys.insert(key).inserted }
+}
+
+/// Cards and rows drift up into place, one after another (once per title per session).
 struct StaggerIn: ViewModifier {
     let delay: Double
+    var key: String? = nil
     @State private var shown = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.reelStatic) private var isStatic
@@ -108,7 +120,10 @@ struct StaggerIn: ViewModifier {
         content
             .opacity(on ? 1 : 0)
             .offset(y: on || reduceMotion ? 0 : 16)
-            .onAppear { withAnimation(Motion.spring.delay(delay)) { shown = true } }
+            .onAppear {
+                if let key, !Shown.first("stagger:" + key) { shown = true; return }
+                withAnimation(Motion.spring.delay(delay)) { shown = true }
+            }
     }
 }
 

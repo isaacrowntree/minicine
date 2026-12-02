@@ -37,7 +37,9 @@ struct MaybeScroll<Content: View>: View {
 }
 
 struct NavRow: Identifiable {
-    let id: Int
+    let index: Int            // position, for keyboard navigation
+    let key: String           // stable identity, so rows below don't rebuild when one appears or disappears
+    var id: String { key }
     let header: String?
     let titles: [Title]
     let strip: Bool
@@ -151,6 +153,13 @@ struct ContentView: View {
         .coordinateSpace(.named("root"))
         .environment(\.demoPointer, demoPointer)
         .onReceive(NotificationCenter.default.publisher(for: Demo.note)) { n in runDemoStep(n.object as? Demo.Step, rows: built.rows) }
+        .onReceive(NotificationCenter.default.publisher(for: AppCommand.note)) { n in
+            switch n.object as? AppCommand {
+            case .search(let q): if detail != nil { closeDetail() }; withAnimation(Motion.snappy) { tab = .home; query = q }
+            case .open(let id): if let t = lib.titles.first(where: { $0.id == id }) { query = ""; open(t, from: nil) }
+            case nil: break
+            }
+        }
         .animation(Motion.spring, value: lib.toast)
         .animation(Motion.spring, value: lib.player.isActive)
         .confirmationDialog("Move “\(trashing?.displayTitle ?? "")” to the Trash?", isPresented: Binding(get: { trashing != nil }, set: { if !$0 { trashing = nil } }), presenting: trashing) { t in
@@ -170,6 +179,14 @@ struct ContentView: View {
         .onChange(of: lib.loaded) { _, _ in if focus == nil { focus = Cell(r: 0, c: 0) } }
         .onAppear { if lib.loaded { focus = Cell(r: 0, c: 0) } }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in lib.refreshResume() }
+        .onChange(of: built.featured.map(\.id)) { old, new in
+            // Keep the banner on the title it was showing if the list re-orders (e.g. after watching something).
+            guard old.indices.contains(heroIndex), let i = new.firstIndex(of: old[heroIndex]) else {
+                if heroIndex >= new.count { heroIndex = 0 }
+                return
+            }
+            if i != heroIndex { withoutAnimation { heroIndex = i } }
+        }
     }
 
     // MARK: Rows
@@ -212,10 +229,10 @@ struct ContentView: View {
         var rows: [NavRow] = []
         for (name, list, strip) in sections where !list.isEmpty {
             if strip {
-                rows.append(NavRow(id: rows.count, header: name, titles: list, strip: true))
+                rows.append(NavRow(index: rows.count, key: name, header: name, titles: list, strip: true))
             } else {
                 for (i, start) in stride(from: 0, to: list.count, by: cols).enumerated() {
-                    rows.append(NavRow(id: rows.count, header: i == 0 ? name : nil,
+                    rows.append(NavRow(index: rows.count, key: "\(name)#\(i)", header: i == 0 ? name : nil,
                                        titles: Array(list[start..<min(start + cols, list.count)]), strip: false))
                 }
             }
@@ -233,7 +250,7 @@ struct ContentView: View {
                 RowStrip(height: cardW * 9 / 16 + 50, pad: pad) {
                     HStack(spacing: gap) {
                         ForEach(Array(row.titles.enumerated()), id: \.element.id) { c, t in
-                            card(t, Cell(r: row.id, c: c), width: cardW)
+                            card(t, Cell(r: row.index, c: c), width: cardW)
                         }
                     }
                     .padding(.horizontal, pad)
@@ -242,7 +259,7 @@ struct ContentView: View {
             } else {
                 HStack(alignment: .top, spacing: gap) {
                     ForEach(Array(row.titles.enumerated()), id: \.element.id) { c, t in
-                        card(t, Cell(r: row.id, c: c), width: gridCardW)
+                        card(t, Cell(r: row.index, c: c), width: gridCardW)
                     }
                 }
                 .padding(.horizontal, pad)
@@ -254,7 +271,7 @@ struct ContentView: View {
 
     private func card(_ t: Title, _ cell: Cell, width: CGFloat) -> some View {
         CardView(title: t, width: width, focused: focus == cell, hidden: zoomCell == cell && (detail != nil || flight != nil),
-                 stagger: min(0.7, Double(cell.r) * 0.07 + Double(cell.c) * 0.04),
+                 stagger: min(0.7, Double(cell.r) * 0.07 + Double(cell.c) * 0.04), staggerKey: "\(tab.rawValue)|\(t.id)",
                  play: { focus = cell; lib.play(t.item) }, details: { focus = cell; open(t, from: cell) },
                  hovered: { inside in
                      guard inside, detail == nil, !searchFocused, focus != cell else { return }
@@ -313,9 +330,18 @@ struct ContentView: View {
                     .onKeyPress(.downArrow) { searchFocused = false; focus = Cell(r: 0, c: 0); return .handled }
                     .onSubmit { searchFocused = false; focus = Cell(r: 0, c: 0) }
                 }
-                Text("/").font(.system(size: 11, weight: .medium)).foregroundStyle(Color.dim)
-                    .padding(.horizontal, 5).overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Color.dim.opacity(0.5)))
-                    .opacity(searchFocused || !query.isEmpty ? 0 : 1)
+                if query.isEmpty {
+                    Text("/").font(.system(size: 11, weight: .medium)).foregroundStyle(Color.dim)
+                        .padding(.horizontal, 5).overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Color.dim.opacity(0.5)))
+                        .opacity(searchFocused ? 0 : 1)
+                } else {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 14)).foregroundStyle(Color.dim)
+                        .contentShape(Circle())
+                        .modifier(Pressable { withAnimation(Motion.snappy) { query = "" }; searchFocused = true })
+                        .help("Clear search")
+                        .transition(.scale.combined(with: .opacity))
+                }
             }
             .padding(.horizontal, 10).padding(.vertical, 7)
             .frame(width: 240)
@@ -450,6 +476,7 @@ struct CardView: View {
     let focused: Bool
     var hidden = false            // its artwork is flying to/from the detail panel
     var stagger: Double = 0
+    var staggerKey: String? = nil
     let play: () -> Void
     let details: () -> Void
     var hovered: (Bool) -> Void = { _ in }
@@ -516,7 +543,7 @@ struct CardView: View {
         .animation(Motion.snappy, value: active)
         .contentShape(Rectangle())
         .onHover { hover = $0; hovered($0) }
-        .modifier(StaggerIn(delay: stagger))
+        .modifier(StaggerIn(delay: stagger, key: staggerKey))
     }
 
     private var allWatched: Bool {
