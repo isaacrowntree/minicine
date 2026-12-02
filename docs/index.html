@@ -95,7 +95,7 @@
       <!-- Feature grid -->
       <section class="cards">
         <div class="shell">
-          <h2 class="section-title">Point it at a folder. It does the rest.</h2>
+          <h2 class="section-title">Choose your folders. It does the rest.</h2>
           <div class="card-grid">
             <article class="fcard">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v12H4z M8 3v3 M16 3v3 M8 18v3 M16 18v3" /></svg>
@@ -124,8 +124,23 @@
             </article>
             <article class="fcard">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" /></svg>
-              <h3>Private by default</h3>
-              <p>No accounts, analytics or telemetry. Your library, progress and choices stay on your computer.</p>
+              <h3>Private, and fine offline</h3>
+              <p>No accounts, analytics or telemetry. Artwork, descriptions and episode stills are kept on disk, so your library looks the same on a plane.</p>
+            </article>
+            <article class="fcard">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3z M10 9l5 3-5 3z" /></svg>
+              <h3>Trailers, like Netflix</h3>
+              <p>After a moment on a title, the artwork fades into its trailer, muted, with a button to unmute. Prefer stillness? One switch in Settings. <em>(Mac)</em></p>
+            </article>
+            <article class="fcard">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v6h6 M20 20v-6h-6 M5 15a8 8 0 0 0 14 2 M19 9A8 8 0 0 0 5 7" /></svg>
+              <h3>Catch up first</h3>
+              <p>Starting season 2? The show's page lists YouTube recaps of season 1 and trailers for season 2. You pick which to watch. <em>(Mac)</em></p>
+            </article>
+            <article class="fcard">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v11H3z M8 21h8 M12 17v4" /></svg>
+              <h3>Play on your TV</h3>
+              <p>Send a title to a smart TV over DLNA with go2tv. The TV plays the original file, HDR intact, with the subtitles Reel chose. <em>(Mac)</em></p>
             </article>
           </div>
         </div>
@@ -203,11 +218,11 @@ open "reel://search?q=charade"</code></pre>
             <article class="platform" data-os="mac">
               <h3>macOS</h3>
               <p class="platform__sub">SwiftUI · plays in IINA · macOS 15+</p>
-              <pre><code>brew install ffmpeg mpv xcodegen
-brew install --cask iina
+              <pre><code>brew install ffmpeg mpv xcodegen yt-dlp
+brew install --cask iina go2tv
 git clone https://github.com/isaacrowntree/reel
 reel/macos/build.sh install</code></pre>
-              <p class="platform__note">No prebuilt Mac app yet: an unsigned one would be blocked by Gatekeeper. Building takes about a minute with Xcode.</p>
+              <p class="platform__note">No prebuilt Mac app yet: an unsigned one would be blocked by Gatekeeper. Building takes about a minute with Xcode. yt-dlp (recaps) and go2tv (Play on TV) are optional.</p>
             </article>
             <article class="platform" data-os="windows">
               <h3>Windows</h3>

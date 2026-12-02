@@ -5,5 +5,7 @@
 - Scans the folders the user chooses (asked on first launch; add, change or remove them in Settings), parses release-style file names into films and shows, reads every audio/subtitle track with ffprobe, and fetches artwork, logos, cast and episode names from Cinemeta (no API key).
 - Plays in an external player driven over mpv's JSON IPC socket: one reused window, live progress, watched at 92% or end, auto-play next episode.
 - Picks audio and subtitles: Japanese audio + full English subtitles for anime, English subtitles for other non-English audio; a user's change is remembered per track pattern.
+- macOS: muted trailers in the banner and on title pages (YouTube embed, can be turned off); recaps of the previous season and current-season trailers listed for the user to choose (yt-dlp); Play on TV over DLNA through go2tv (original file plus the chosen subtitles).
+- Works offline: metadata, artwork and episode stills are cached on disk.
 - macOS: Siri/Shortcuts/Spotlight actions (App Intents) and reel:// links (play, open, search, continue, pause, next, stop).
 - Source: https://github.com/isaacrowntree/reel · Downloads: https://github.com/isaacrowntree/reel/releases/latest · Docs: https://isaacrowntree.com/reel/

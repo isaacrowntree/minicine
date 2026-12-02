@@ -52,6 +52,7 @@ All three need **ffmpeg** (for ffprobe and thumbnails) and an mpv-based player.
 
 ```sh
 brew install ffmpeg mpv xcodegen && brew install --cask iina
+brew install yt-dlp && brew install --cask go2tv      # optional: recaps, and Play on TV
 macos/build.sh install        # builds Reel.app into ~/Applications
 ```
 
