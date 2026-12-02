@@ -65,8 +65,8 @@ struct SettingsView: View {
             Section("Playback") {
                 Toggle("Play the next episode automatically", isOn: $autoplayNext)
                 Toggle(isOn: $bannerTrailers) {
-                    Text("Play trailers in the banner")
-                    Text("Muted, after a few seconds on each title. Trailers stream from YouTube when shown.")
+                    Text("Play trailers automatically")
+                    Text("Muted, after a few seconds on the banner or a title's page. Trailers stream from YouTube when shown.")
                 }
                 LabeledContent("Remembered track patterns") {
                     HStack {

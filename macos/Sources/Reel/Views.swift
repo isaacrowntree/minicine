@@ -697,6 +697,11 @@ struct DetailView: View {
     @State private var appeared = false
     @State private var trailerOn = false
     @State private var trailerShown = false
+    // Automatic trailer: muted, behind the logo and buttons, after the artwork has had a moment.
+    @State private var autoTrailer: String?
+    @State private var autoShown = false
+    @State private var autoMuted = true
+    @AppStorage(TrailerSettings.bannerKey) private var autoTrailers = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The panel takes a little of the backdrop's colour.
@@ -791,6 +796,22 @@ struct DetailView: View {
         ZStack(alignment: .bottomLeading) {
             Artwork(item: it, meta: title.meta).frame(height: height).frame(maxWidth: .infinity).clipped()
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("root")) } action: { onHeroFrame($0) }
+            if let id = autoTrailer, !trailerOn {
+                TrailerPlayer(videoID: id, muted: autoMuted, controls: false, cover: true) { state in
+                    if state == "playing" {
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .seconds(1.4))
+                            withAnimation(.easeInOut(duration: 1.4)) { autoShown = true }
+                        }
+                    }
+                    if state == "ended" || state.hasPrefix("error") {
+                        withAnimation(.easeInOut(duration: 0.8)) { autoShown = false }
+                    }
+                }
+                .frame(height: height).frame(maxWidth: .infinity).clipped()
+                .opacity(autoShown ? 1 : 0)
+                .allowsHitTesting(false)
+            }
             LinearGradient(stops: [.init(color: panelColor, location: 0), .init(color: panelColor.opacity(0.6), location: 0.25),
                                    .init(color: .clear, location: 0.6)], startPoint: .bottom, endPoint: .top)
                 .opacity(shown ? 1 : 0)
@@ -831,6 +852,30 @@ struct DetailView: View {
             .opacity(shown ? 1 : 0)
             .offset(y: shown || reduceMotion ? 0 : 14)
         }
+        .overlay(alignment: .bottomTrailing) {
+            if autoShown && !trailerOn {
+                Image(systemName: autoMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .frame(width: 38, height: 38)
+                    .glass(in: Circle())
+                    .contentShape(Circle())
+                    .modifier(Pressable { autoMuted.toggle() })
+                    .help(autoMuted ? "Unmute trailer" : "Mute trailer")
+                    .padding(22)
+                    .transition(.opacity.combined(with: .scale(scale: 0.8)))
+            }
+        }
+        .animation(.easeInOut(duration: 0.6), value: autoShown)
+        .task(id: it.id) {
+            // Like Netflix: the artwork first, then the trailer, muted.
+            guard autoTrailers, !reduceMotion, renderWidth == nil, !lib.player.isActive,
+                  let id = title.meta?.trailers?.first else { return }
+            try? await Task.sleep(for: .seconds(TrailerSettings.bannerDelay))
+            if Task.isCancelled || lib.player.isActive || trailerOn { return }
+            autoMuted = true
+            autoTrailer = id
+        }
+        .onChange(of: trailerOn) { _, on in if on { autoTrailer = nil; autoShown = false } }
         .frame(height: height)
         // The trailer, with sound and YouTube's controls, plays over the whole banner until it ends or is closed.
         .overlay {
