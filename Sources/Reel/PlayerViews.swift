@@ -158,9 +158,14 @@ struct TrackPanel: View {
         if lib.player.current?.id == item.id { lib.player.applyTracks(lib.trackChoice(item)) }
     }
 
-    /// "English · Dialogue", or "English (track 2)" when several tracks would read the same.
+    /// "English · Full Dialogue", or "English (track 2)" when several tracks would read the same.
+    /// A track's own title is shown only when it says what kind of track it is, not release-group noise.
     private func short(_ t: Track, among all: [Track]) -> String {
-        func name(_ x: Track) -> String { x.title.isEmpty || x.title.lowercased() == x.language.lowercased() ? x.language : "\(x.language) · \(x.title)" }
+        func name(_ x: Track) -> String {
+            let kind = x.title.range(of: #"full|dialog|sign|song|forced|sdh|\bcc\b|commentary|dub|alternate|descriptive|honorific|lyrics"#,
+                                     options: [.regularExpression, .caseInsensitive]) != nil
+            return kind ? "\(x.language) · \(x.title)" : x.language
+        }
         let n = name(t)
         return all.filter { name($0) == n }.count > 1 ? "\(n) (track \(t.n))" : n
     }
@@ -191,7 +196,9 @@ struct TrackPanel: View {
                 Image(systemName: icon).foregroundStyle(Color.dim)
                 Text(name).foregroundStyle(Color.dim)
                 Text(selected.map { short($0, among: tracks) } ?? "Off")
-                    .lineLimit(1)
+                    .lineLimit(1).truncationMode(.tail)
+                    .frame(maxWidth: 190, alignment: .leading)
+                    .fixedSize(horizontal: true, vertical: false)
                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(Color.dim)
             }
             .font(.system(size: 13, weight: .medium))
