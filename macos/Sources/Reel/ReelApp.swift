@@ -47,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct SettingsView: View {
     @Environment(Library.self) private var lib
     @AppStorage("autoplayNext") private var autoplayNext = true
+    @AppStorage(TrailerSettings.bannerKey) private var bannerTrailers = true
 
     var body: some View {
         Form {
@@ -63,6 +64,10 @@ struct SettingsView: View {
             }
             Section("Playback") {
                 Toggle("Play the next episode automatically", isOn: $autoplayNext)
+                Toggle(isOn: $bannerTrailers) {
+                    Text("Play trailers in the banner")
+                    Text("Muted, after a few seconds on each title. Trailers stream from YouTube when shown.")
+                }
                 LabeledContent("Remembered track patterns") {
                     HStack {
                         Text("\(lib.rulesByPattern.count)")

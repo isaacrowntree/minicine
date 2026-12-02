@@ -100,7 +100,7 @@ struct ContentView: View {
                         Group {
                             if !built.featured.isEmpty {
                                 HeroView(titles: built.featured, index: $heroIndex, pad: pad, height: heroH, scrollY: scrollY,
-                                         pageTint: pageTint, paused: detail != nil,
+                                         pageTint: pageTint, paused: detail != nil || lib.player.isActive,
                                          play: { lib.play($0.item) }, info: { open($0, from: nil) })
                             } else {
                                 Color.clear.frame(height: 84)
@@ -695,6 +695,8 @@ struct DetailView: View {
     @FocusState private var f: Int?   // -1 = primary button, 0... = episodes
     @State private var contentHeight: CGFloat = 700
     @State private var appeared = false
+    @State private var trailerOn = false
+    @State private var trailerShown = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The panel takes a little of the backdrop's colour.
@@ -811,6 +813,9 @@ struct DetailView: View {
                     if it.inProgress {
                         Pill(label: "From the start", icon: "arrow.counterclockwise") { lib.play(it, fromStart: true) }
                     }
+                    if title.meta?.trailers?.first != nil {
+                        Pill(label: "Trailer", icon: "play.rectangle") { trailerShown = false; trailerOn = true }
+                    }
                     Menu {
                         TitleMenu(title: title, info: nil, trash: { trash(title) })
                     } label: {
@@ -827,6 +832,28 @@ struct DetailView: View {
             .offset(y: shown || reduceMotion ? 0 : 14)
         }
         .frame(height: height)
+        // The trailer, with sound and YouTube's controls, plays over the whole banner until it ends or is closed.
+        .overlay {
+            if trailerOn, let id = title.meta?.trailers?.first {
+                ZStack(alignment: .topLeading) {
+                    Color.black
+                    TrailerPlayer(videoID: id, muted: false, controls: true, cover: false) { state in
+                        if state == "playing" { withAnimation(.easeOut(duration: 0.5)) { trailerShown = true } }
+                        if state == "ended" || state.hasPrefix("error") { withAnimation(Motion.fade(0.4)) { trailerOn = false } }
+                    }
+                    .opacity(trailerShown ? 1 : 0)
+                    Label("Close trailer", systemImage: "xmark")
+                        .font(.system(size: 12, weight: .semibold))
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .glass(in: Capsule())
+                        .contentShape(Capsule())
+                        .modifier(Pressable { withAnimation(Motion.fade(0.3)) { trailerOn = false } })
+                        .padding(16)
+                }
+                .transition(.opacity)
+            }
+        }
+        .animation(Motion.fade(0.3), value: trailerOn)
         // Hidden (all of it: artwork, logo, buttons) while the zoom's copy stands in for it.
         .opacity(heroVisible ? 1 : 0)
     }

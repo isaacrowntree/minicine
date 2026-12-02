@@ -74,6 +74,7 @@ struct Meta: Codable, Hashable, Sendable {
     var cast: [String]?
     var director: [String]?
     var episodes: [EpisodeMeta]?
+    var trailers: [String]?    // YouTube video IDs, best first
     var version: Int?          // bump Library.metaVersion to refetch older entries
 
     func episode(_ season: Int?, _ number: Int?) -> EpisodeMeta? {

@@ -22,6 +22,7 @@ Build: `macos/build.sh install` (XcodeGen → xcodebuild, which extracts the App
 - Folders: none are assumed. First launch shows `OnboardingView` (suggests Downloads/Movies, or any folders); Settings → Folders adds, changes, shows and removes them (`Library.addFolders/replaceFolder/removeFolder`). An install from before that question keeps Downloads. Windows/Linux: empty screen has "Choose Folders…".
 - Offline: metadata (ratings, descriptions, cast, episode names), backdrops, logos, posters, frame thumbnails and episode stills are all on disk; stills are prefetched for the episodes you have.
 - Motion check: `tools/record-zoom.sh` records the details zoom at 60 fps (ScreenCaptureKit, background window) and prints per-transition jumps and stalls. Run it after touching the zoom.
+- Trailers: `Trailer.swift` (YouTube IFrame API in a WKWebView, no-cookie host, origin isaacrowntree.com; pauses when the window is occluded). IDs from Cinemeta `trailers`. Banner auto-plays muted after `TrailerSettings.bannerDelay`, on by default (`bannerTrailers`); not while details are open, IINA is playing, the app is inactive or the banner is scrolled away.
 - Right-click: play / from start / mark watched / Show in Finder / Move to Trash (whole release folder if it holds no other videos).
 - Keyboard: arrows move between cards, Return opens, `/` searches, Esc closes. ⌘R rescans.
 - Git history has the earlier Bun + web UI version (`server.ts`, `public/index.html`).

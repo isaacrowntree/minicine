@@ -23,6 +23,7 @@
 - **Works with the player instead of around it.** Reel talks to the player over mpv's control socket (IINA is built on mpv; without IINA the Mac app runs mpv directly): one player window is reused, progress bars move while you watch, a title is marked watched at 92% or at the end, the next episode starts automatically, and a Now Playing bar in Reel can pause, seek or skip.
 - **Tidies up.** Right-click to mark something watched, show it in the file manager, or move it (and its release folder) to the Trash.
 - **Voice and automation (macOS).** Siri, Shortcuts and Spotlight know Reel's actions: "Play Pioneer One in Reel", "Continue watching in Reel", "Search Reel", "Pause Reel", "Next episode in Reel". Any launcher, script or assistant can do the same through links: `reel://play?title=metropolis`, `reel://open?title=…`, `reel://search?q=…`, `reel://continue`, `reel://pause`, `reel://next`, `reel://stop`.
+- **Trailers (macOS).** After a few seconds on the banner, the artwork fades into the title's trailer, muted, like Netflix (Settings turns it off). Every title's page has a Trailer button. Trailers stream from YouTube's privacy-enhanced player only when shown, and pause when Reel's window is hidden.
 - **Feels like a streaming app.** On the Mac, a card's artwork grows into the details panel and back, cards tilt toward the pointer, the banner rotates through featured titles with a slow drift, and each title tints the page with its own colour. Reduce Motion turns the movement off.
 
 | A show | A film |

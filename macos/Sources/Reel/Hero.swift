@@ -15,6 +15,12 @@ struct HeroView: View {
     let play: (Title) -> Void
     let info: (Title) -> Void
     @State private var hovering = false
+    // Banner trailer: mounted after the artwork has been shown a while, faded in once it's actually playing.
+    @State private var trailerID: String?
+    @State private var trailerVisible = false
+    @State private var trailerMuted = true
+    @State private var appActive = true
+    @AppStorage(TrailerSettings.bannerKey) private var bannerTrailers = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.reelStatic) private var isStatic
 
@@ -29,6 +35,23 @@ struct HeroView: View {
                     .modifier(KenBurns())
                     .id(title.id)
                     .transition(.opacity)
+                if let id = trailerID {
+                    TrailerPlayer(videoID: id, muted: trailerMuted, controls: false, cover: true) { state in
+                        switch state {
+                        case "playing":
+                            // A moment for YouTube's own title overlay to clear, then a slow cross-fade in.
+                            Task { @MainActor in
+                                try? await Task.sleep(for: .seconds(1.4))
+                                if trailerID == id { withAnimation(.easeInOut(duration: 1.4)) { trailerVisible = true } }
+                            }
+                        case "ended": endTrailer(advance: true)
+                        case let s where s.hasPrefix("error"): endTrailer(advance: false)
+                        default: break
+                        }
+                    }
+                    .opacity(trailerVisible ? 1 : 0)
+                    .allowsHitTesting(false)
+                }
             }
             .frame(height: height).frame(maxWidth: .infinity).clipped()
             .offset(y: reduceMotion ? 0 : y * 0.45)
@@ -51,6 +74,7 @@ struct HeroView: View {
                     if let o = title.meta?.overview {
                         Text(o).font(.system(size: 15)).foregroundStyle(.white.opacity(0.85)).lineLimit(3)
                             .frame(maxWidth: 560, alignment: .leading)
+                            .opacity(trailerVisible ? 0 : 1)   // the trailer speaks for itself, like Netflix
                     }
                     HStack(spacing: 10) {
                         Pill(label: title.playLabel, icon: "play.fill", primary: true) { play(title) }
@@ -65,7 +89,19 @@ struct HeroView: View {
                         .animation(.spring(response: 0.6 * Motion.slow, dampingFraction: 0.85).delay(0.3 * Motion.slow)),
                     removal: .opacity.animation(.easeIn(duration: 0.18 * Motion.slow))))
                 Spacer()
-                if titles.count > 1 { dots }
+                VStack(alignment: .trailing, spacing: 14) {
+                    if trailerVisible {
+                        Image(systemName: trailerMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                            .frame(width: 38, height: 38)
+                            .glass(in: Circle())
+                            .contentShape(Circle())
+                            .modifier(Pressable { trailerMuted.toggle() })
+                            .help(trailerMuted ? "Unmute trailer" : "Mute trailer")
+                            .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                    }
+                    if titles.count > 1 { dots }
+                }
             }
             .padding(.leading, pad).padding(.trailing, pad)
             .padding(.bottom, 100)
@@ -75,13 +111,41 @@ struct HeroView: View {
         .frame(height: height)
         .clipped()
         .onHover { hovering = $0 }
+        .animation(.easeInOut(duration: 0.6), value: trailerVisible)
+        // Wait on the artwork, then bring in the trailer (muted), unless something else needs the screen.
+        .task(id: "\(title.id)|\(trailerAllowed)") {
+            endTrailer(advance: false)
+            guard trailerAllowed, let id = title.meta?.trailers?.first else { return }
+            try? await Task.sleep(for: .seconds(TrailerSettings.bannerDelay))
+            if Task.isCancelled || !trailerAllowed { return }
+            trailerMuted = true
+            trailerID = id
+        }
+        .onChange(of: scrollY > height * 0.6) { _, away in if away { endTrailer(advance: false) } }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in appActive = false }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in appActive = true }
         .task(id: titles.map(\.id) + [paused ? "paused" : "live"]) {   // restarts (a full 8 s) after the details close
             guard titles.count > 1, !isStatic, !paused else { return }
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(8))
                 if Task.isCancelled { return }
-                if !hovering && !paused { withAnimation(Motion.gentle) { index = (index + 1) % titles.count } }
+                // The banner stays put while a trailer is playing (it moves on when the trailer ends).
+                if !hovering && !paused && trailerID == nil { withAnimation(Motion.gentle) { index = (index + 1) % titles.count } }
             }
+        }
+    }
+
+    private var trailerAllowed: Bool {
+        bannerTrailers && !paused && !isStatic && !reduceMotion && appActive && scrollY < height * 0.6
+    }
+
+    private func endTrailer(advance: Bool) {
+        guard trailerID != nil else { return }
+        withAnimation(.easeInOut(duration: 0.8)) { trailerVisible = false }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(0.85))
+            trailerID = nil
+            if advance && titles.count > 1 { withAnimation(Motion.gentle) { index = (index + 1) % titles.count } }
         }
     }
 

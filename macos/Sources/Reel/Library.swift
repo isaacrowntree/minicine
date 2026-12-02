@@ -528,7 +528,7 @@ final class Library {
         for t in titles where t.type == .show { await prefetchStills(for: t.item, meta: t.meta) }
     }
 
-    nonisolated static let metaVersion = 5
+    nonisolated static let metaVersion = 6
 
     nonisolated static func cinemeta(title: String, year: Int?, series: Bool, name: String) async throws -> Meta? {
         let type = series ? "series" : "movie"
@@ -550,6 +550,9 @@ final class Library {
         m.cast = (detail["cast"] as? [String])?.map(htmlText)
         m.director = (detail["director"] as? [String])?.map(htmlText)
         m.version = metaVersion
+        let trailerIDs = (detail["trailers"] as? [[String: Any]])?.compactMap { $0["source"] as? String }
+            ?? (detail["trailerStreams"] as? [[String: Any]])?.compactMap { $0["ytId"] as? String }
+        m.trailers = trailerIDs?.isEmpty == false ? trailerIDs : nil
         func int(_ v: Any?) -> Int? { (v as? Int) ?? Int(v as? String ?? "") }
         if series, let videos = detail["videos"] as? [[String: Any]] {
             m.episodes = videos.compactMap { v in
