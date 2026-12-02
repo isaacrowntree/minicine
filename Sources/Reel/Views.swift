@@ -19,7 +19,6 @@ struct NavRow: Identifiable {
     let header: String?
     let titles: [Title]
     let strip: Bool
-    var clickPlays = false   // Continue watching: clicking the card resumes
 }
 
 // MARK: - Root
@@ -144,7 +143,7 @@ struct ContentView: View {
         var rows: [NavRow] = []
         for (name, list, strip) in sections where !list.isEmpty {
             if strip {
-                rows.append(NavRow(id: rows.count, header: name, titles: list, strip: true, clickPlays: name == resumeRow))
+                rows.append(NavRow(id: rows.count, header: name, titles: list, strip: true))
             } else {
                 for (i, start) in stride(from: 0, to: list.count, by: cols).enumerated() {
                     rows.append(NavRow(id: rows.count, header: i == 0 ? name : nil,
@@ -165,7 +164,7 @@ struct ContentView: View {
                 ScrollView(.horizontal) {
                     HStack(spacing: gap) {
                         ForEach(Array(row.titles.enumerated()), id: \.element.id) { c, t in
-                            card(t, Cell(r: row.id, c: c), width: cardW, clickPlays: row.clickPlays)
+                            card(t, Cell(r: row.id, c: c), width: cardW)
                         }
                     }
                     .padding(.horizontal, pad)
@@ -185,12 +184,12 @@ struct ContentView: View {
         .padding(.bottom, row.strip ? 22 : 4)
     }
 
-    private func card(_ t: Title, _ cell: Cell, width: CGFloat, clickPlays: Bool = false) -> some View {
-        CardView(title: t, width: width, focused: focus == cell, play: { focus = cell; lib.play(t.item) })
+    private func card(_ t: Title, _ cell: Cell, width: CGFloat) -> some View {
+        CardView(title: t, width: width, focused: focus == cell, play: { focus = cell; lib.play(t.item) }, details: { focus = cell; open(t) })
             .focusable()
             .focusEffectDisabled()
             .focused($focus, equals: cell)
-            .onTapGesture { focus = cell; if clickPlays { lib.play(t.item) } else { open(t) } }
+            .onTapGesture { focus = cell; open(t) }
             .onKeyPress(.return) { lib.play(t.item); return .handled }
             .onKeyPress(.space) { open(t); return .handled }
             .onKeyPress("i") { open(t); return .handled }
@@ -277,13 +276,33 @@ struct ContentView: View {
 
 // MARK: - Card
 
+struct CardAction: View {
+    let label: String
+    let icon: String
+    let primary: Bool
+    let action: () -> Void
+    @State private var hover = false
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon).font(.system(size: 12, weight: .bold))
+            Text(label).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 7)
+        .foregroundStyle(primary ? Color.black : Color.white)
+        .background(primary ? (hover ? Color.accent : Color.white) : Color.white.opacity(hover ? 0.32 : 0.2), in: Capsule())
+        .contentShape(Capsule())
+        .onHover { hover = $0 }
+        .onTapGesture(perform: action)
+    }
+}
+
 struct CardView: View {
     let title: Title
     let width: CGFloat
     let focused: Bool
     let play: () -> Void
+    let details: () -> Void
     @State private var hover = false
-    @State private var hoverButton = false
 
     var body: some View {
         let it = title.item
@@ -295,6 +314,7 @@ struct CardView: View {
                     Text(title.displayTitle)
                         .font(.system(size: 14, weight: .semibold)).lineLimit(1)
                         .shadow(color: .black, radius: 3)
+                        .opacity(hover || focused ? 0 : 1)
                         .padding(.horizontal, 10).padding(.bottom, it.inProgress ? 11 : 9)
                 }
                 .overlay(alignment: .topLeading) {
@@ -305,19 +325,14 @@ struct CardView: View {
                 }
                 .overlay {
                     if hover || focused {
-                        Image(systemName: "play.fill")
-                            .font(.system(size: width * 0.075, weight: .bold))
-                            .foregroundStyle(hoverButton ? Color.black : Color.white)
-                            .offset(x: width * 0.006)
-                            .frame(width: width * 0.2, height: width * 0.2)
-                            .background(hoverButton ? Color.accent : Color.black.opacity(0.55), in: Circle())
-                            .overlay(Circle().strokeBorder(Color.white.opacity(hoverButton ? 0 : 0.85), lineWidth: 2))
-                            .scaleEffect(hoverButton ? 1.08 : 1)
-                            .contentShape(Circle())
-                            .onHover { hoverButton = $0 }
-                            .onTapGesture(perform: play)
-                            .help(title.playLabel)
-                            .transition(.opacity.combined(with: .scale(scale: 0.85)))
+                        ZStack {
+                            Color.black.opacity(0.35)
+                            HStack(spacing: 8) {
+                                CardAction(label: title.playLabel, icon: "play.fill", primary: true, action: play)
+                                CardAction(label: "Details", icon: "info.circle", primary: false, action: details)
+                            }
+                        }
+                        .transition(.opacity)
                     }
                 }
                 .overlay(alignment: .bottom) {
@@ -327,9 +342,10 @@ struct CardView: View {
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accent, lineWidth: focused ? 3 : 0))
                 .shadow(color: .black.opacity(hover || focused ? 0.6 : 0), radius: 14, y: 6)
             HStack {
-                Text(leftText)
+                Text(hover || focused ? title.displayTitle : leftText).lineLimit(1)
+                    .foregroundStyle(hover || focused ? Color.white : Color.dim)
                 Spacer()
-                Text(rightText)
+                Text(rightText).lineLimit(1)
             }
             .font(.system(size: 12))
             .foregroundStyle(Color.dim)
@@ -357,10 +373,6 @@ struct CardView: View {
     private var rightText: String {
         let it = title.item
         let left = it.inProgress ? "\(formatDuration(it.probe.duration - it.resume)) left" : nil
-        if hover || focused {   // say what ▶ / Return will do
-            if title.type == .show { return it.inProgress ? "Resume \(it.epLabel) · \(left!)" : "Play \(it.epLabel)" }
-            return it.inProgress ? "Resume · \(left!)" : "Play · \(formatDuration(it.probe.duration))"
-        }
         if title.type == .show { return it.inProgress || title.played != nil ? it.epLabel : "" }
         return left ?? formatDuration(it.probe.duration)
     }
