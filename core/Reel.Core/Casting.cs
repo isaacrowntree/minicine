@@ -31,6 +31,7 @@ public sealed class Casting
         public required string Title { get; init; }
         public string? Note { get; set; }
         public Phase Phase { get; set; } = Phase.Preparing;
+        public string Preparing { get; set; } = "Getting ready…";
         public bool Transcoding { get; set; }   // -a: go2tv re-streams through ffmpeg (no seeking, so no resume or skip)
     }
 
@@ -111,22 +112,25 @@ public sealed class Casting
         {
             // go2tv serves on a fixed port: the last one must be gone before the next starts.
             if (previous is not null) try { await previous.WaitForExitAsync(new CancellationTokenSource(4000).Token); } catch { }
-            // Subtitles go to the TV as a file. go2tv stops serving it when it re-streams for another audio track, so
-            // with subtitles the original file plays (direct play, HDR intact) and the TV's remote picks the audio.
+            // Subtitles go to the TV as a file (plain text). TVs play a file's default audio track, so when another one
+            // is chosen (Japanese, say) Reel casts a clone of the file with that track made the default: no extra disk
+            // space (a reflink clone on btrfs/XFS), picture untouched, seeking, resume and subtitles all work. If no
+            // clone can be made (Windows, ext4, not MKV), go2tv re-streams that audio through ffmpeg when no subtitles
+            // are needed (no seeking then); otherwise the default audio plays and the bar says which track to pick.
+            if (sub is not null) lib.Post(() => { if (Current?.Id == id) { Current.Preparing = "Getting subtitles ready…"; lib.Touch(); } });
             var subFile = sub is null ? null : await ExtractSubtitles(item, sub);
-            var args = new List<string> { "-v", item.Path, "-t", tv.Location };
+            var video = item.Path;
             string? note = null; var transcoding = false;
-            if (subFile is not null) args.AddRange(["-s", subFile]);
             if (audio is not null && audio.N != defaultAudio?.N)
             {
-                if (subFile is null)
-                {
-                    args.AddRange(["-a", audio.N.ToString()]);
-                    if (Tools.Find("ffmpeg") is { } ff) args.AddRange(["-ffmpeg", ff]);
-                    transcoding = true;
-                }
+                lib.Post(() => { if (Current?.Id == id) { Current.Preparing = $"Getting {audio.Language} audio ready…"; lib.Touch(); } });
+                if (await WithAudioDefault(item, audio) is { } clone) video = clone;
+                else if (subFile is null && Tools.Find("ffmpeg") is not null) transcoding = true;
                 else note = $"Choose {audio.Language} audio with your TV remote (audio track {audio.N}).";
             }
+            var args = new List<string> { "-v", video, "-t", tv.Location };
+            if (subFile is not null) args.AddRange(["-s", subFile]);
+            if (transcoding && audio is not null && Tools.Find("ffmpeg") is { } ff) args.AddRange(["-a", audio.N.ToString(), "-ffmpeg", ff]);
             if (sub is not null && subFile is null) note = "These subtitles are pictures; turn them on with your TV remote.";
             lib.Post(() =>
             {
@@ -223,6 +227,7 @@ public sealed class Casting
 
     void Finish()
     {
+        RemoveClones();
         process = null;
         watcher?.Cancel(); watcher = null;
         Current = null; Status = null; AskedAt = null;
@@ -304,7 +309,7 @@ public sealed class Casting
         if (Current is not { } c) return "";
         switch (c.Phase)
         {
-            case Phase.Preparing: return "Getting subtitles ready…";
+            case Phase.Preparing: return c.Preparing;
             case Phase.Waiting:
                 if (Status?.State == "TRANSITIONING") return "The TV is loading the video…";
                 var waited = AskedAt is { } a ? ((now ?? DateTime.UtcNow) - a).TotalSeconds : 0;
@@ -327,6 +332,32 @@ public sealed class Casting
             return i < 0 ? "" : clean[(i + 22)..].Split('\n')[0].Trim();
         }
         catch { return ""; }
+    }
+
+    /// The video with `audio` as its default audio track (TVs play the default): a reflink clone next to the film
+    /// (btrfs/XFS: shares the film's data, no extra space) with only the default-audio flags changed by mkvpropedit.
+    /// MKV only; null when it can't be done and the caller falls back. Removed when the cast ends.
+    static async Task<string?> WithAudioDefault(Item item, Track audio)
+    {
+        if (Paths.IsWindows || !item.Path.EndsWith(".mkv", StringComparison.OrdinalIgnoreCase)
+            || Tools.Find("mkvpropedit") is not { } edit || Tools.Find("cp") is not { } cp) return null;
+        // A hidden folder beside the film (the same file system, as a clone needs; scans skip hidden folders),
+        // and the film's file name, because the TV shows the file name as the title.
+        var dir = Path.Combine(Path.GetDirectoryName(item.Path)!, $".reel-cast-{Guid.NewGuid():N}");
+        try { Directory.CreateDirectory(dir); } catch { return null; }
+        lock (clones) clones.Add(dir);
+        var outFile = Path.Combine(dir, Path.GetFileName(item.Path));
+        if ((await Tools.Run(cp, ["--reflink=always", item.Path, outFile], 30_000)).Code != 0) { RemoveClones(); return null; }
+        var args = new List<string> { outFile };
+        foreach (var t in item.AudioTracks) args.AddRange(["--edit", $"track:a{t.N}", "--set", $"flag-default={(t.N == audio.N ? 1 : 0)}"]);
+        if ((await Tools.Run(edit, args, 60_000)).Code is not (0 or 1)) { RemoveClones(); return null; }   // 1 = warnings
+        return outFile;
+    }
+
+    static readonly List<string> clones = [];
+    static void RemoveClones()
+    {
+        lock (clones) { foreach (var d in clones) try { Directory.Delete(d, true); } catch { } clones.Clear(); }
     }
 
     /// Text subtitle track → plain .srt (`-c:s text`: TVs show styling markup as text). Picture subtitles can't be

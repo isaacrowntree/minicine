@@ -273,7 +273,7 @@ extension Casting {
         guard let c = current else { return "" }
         switch c.phase {
         case .preparing:
-            return "Getting subtitles ready…"
+            return c.preparing
         case .waiting:
             let waited = askedAt.map { now.timeIntervalSince($0) } ?? 0
             if status?.state == "TRANSITIONING" { return "The TV is loading the video…" }

@@ -34,6 +34,7 @@ final class Casting {
         let title: String
         var note: String?
         var phase: Phase = .preparing
+        var preparing = "Getting ready…"
         var transcoding = false   // -a: go2tv re-streams through ffmpeg (no byte seeking, so no resume)
         enum Phase: Equatable { case preparing, waiting, started }
     }
@@ -108,24 +109,34 @@ final class Casting {
         Task {
             // go2tv serves on a fixed port: the last one must be gone before the next starts.
             await previous?.waitUntilExit(timeout: 4)
-            // Subtitles go to the TV as a file. go2tv stops serving that file when it re-streams for another audio
-            // track, so with subtitles the original file plays (direct play, HDR intact) and the TV's remote picks audio.
+            // Subtitles go to the TV as a file (plain text). TVs play a file's default audio track, so when another one
+            // is chosen (Japanese, say) Reel casts a clone of the file with that track made the default: no extra disk
+            // space, the picture untouched (HDR too), seeking, resume and subtitles all work. If no clone can be made,
+            // go2tv re-streams that audio through ffmpeg when no subtitles are needed (no seeking then); otherwise the
+            // default audio plays and the bar says which track to pick with the TV's remote.
             var subFile: URL?
-            if let sub = r.sub { subFile = await Casting.extractSubtitles(item, sub) }
-            guard current?.id == id else { return }   // stopped, or another cast began, while preparing
-            var args = ["-v", item.url.path, "-t", tv.location]
+            if let sub = r.sub {
+                current?.preparing = "Getting subtitles ready…"
+                subFile = await Casting.extractSubtitles(item, sub)
+            }
+            var video = item.url
             var note: String?
             var transcoding = false
-            if let subFile { args += ["-s", subFile.path] }
             if let a = r.audio, a.n != defaultAudio?.n {
-                if subFile == nil {
-                    args += ["-a", String(a.n)]
-                    if let ff = Shell.tool("ffmpeg") { args += ["-ffmpeg", ff] }
+                guard current?.id == id else { return }
+                current?.preparing = "Getting \(a.language) audio ready…"
+                if let clone = await Casting.withAudioDefault(item, a) {
+                    video = clone
+                } else if subFile == nil, Shell.tool("ffmpeg") != nil {
                     transcoding = true
                 } else {
                     note = "Choose \(a.language) audio with your TV remote (audio track \(a.n))."
                 }
             }
+            guard current?.id == id else { return }   // stopped, or another cast began, while preparing
+            var args = ["-v", video.path, "-t", tv.location]
+            if let subFile { args += ["-s", subFile.path] }
+            if transcoding, let a = r.audio, let ff = Shell.tool("ffmpeg") { args += ["-a", String(a.n), "-ffmpeg", ff] }
             if r.sub != nil && subFile == nil { note = "These subtitles are pictures; turn them on with your TV remote." }
             let launched = Date()
             var p: PTYProcess?
@@ -162,6 +173,7 @@ final class Casting {
     }
 
     private func finish() {
+        Casting.removeClones()
         process = nil
         watcher?.cancel(); watcher = nil
         current = nil; status = nil; askedAt = nil
@@ -229,6 +241,32 @@ final class Casting {
         let clean = s.replacingOccurrences(of: "\u{1b}(\\[[0-9;?>]*[A-Za-z]|\\][^\u{7}\u{1b}]*(\u{7}|\u{1b}\\\\)|[()][A-Z0-9])", with: "", options: .regularExpression)
         if let e = clean.range(of: "Encountered error(s): ") { return clean[e.upperBound...].split(whereSeparator: \.isNewline).first.map(String.init) }
         return nil
+    }
+
+    /// The video with `audio` as its default audio track, for TVs that play the default (LG does): an instant APFS
+    /// clone on the film's own disk (no extra space: it shares the film's data) with only the default-audio flags
+    /// changed by mkvpropedit, a few KB. MKV only. Nil if it can't be done (other formats or file systems, no
+    /// mkvpropedit), and the caller falls back. Removed when the cast ends (`removeClones`).
+    static func withAudioDefault(_ item: Item, _ audio: Track) async -> URL? {
+        guard item.url.pathExtension.lowercased() == "mkv", let edit = Shell.tool("mkvpropedit"),
+              let tmp = try? FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: item.url, create: true)
+        else { return nil }
+        // Its own folder and the film's file name, because the TV shows the file name as the title.
+        let out = tmp.appending(path: item.url.lastPathComponent)
+        guard clonefile(item.url.path, out.path, 0) == 0 else { try? FileManager.default.removeItem(at: tmp); return nil }
+        clones.append(tmp)
+        var args = [out.path]
+        for t in item.audioTracks { args += ["--edit", "track:a\(t.n)", "--set", "flag-default=\(t.n == audio.n ? 1 : 0)"] }
+        let (_, code) = await Shell.run(edit, args, timeout: 60)
+        guard code == 0 || code == 1 else { removeClones(); return nil }   // 1 = finished with warnings
+        return out
+    }
+
+    /// Clones made for casts (each in its own temporary folder on the film's disk).
+    static var clones: [URL] = []
+    static func removeClones() {
+        for c in clones { try? FileManager.default.removeItem(at: c) }
+        clones = []
     }
 
     /// Text subtitle track → .srt next to Reel's data, for go2tv's -s. Picture subtitles (PGS, DVD) can't be converted.

@@ -223,7 +223,9 @@ enum Demo {
         c.stop()
         pump(5)
         check(c.active == nil, "Reel's cast ended")
-        let finalState = tvState()?.state ?? "?"
+        // Right after Stop some TVs (LG) don't answer for a moment while they go back to their home screen.
+        var finalState = "?"
+        for _ in 0..<10 { if let st = tvState()?.state { finalState = st; break }; pump(1) }
         check(["STOPPED", "NO_MEDIA_PRESENT"].contains(finalState), "TV stopped (\(finalState))")
         print(failures.isEmpty ? "PASS" : "FAIL: \(failures.joined(separator: "; "))")
         print("go2tv said:", Casting.lastError(Paths.data.appending(path: "cast/go2tv.log")) ?? "-")
