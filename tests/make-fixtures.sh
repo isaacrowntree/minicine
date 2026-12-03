@@ -5,7 +5,8 @@ set -euo pipefail
 OUT=${1:-"$(cd "$(dirname "$0")" && pwd)/.fixtures"}
 rm -rf "$OUT"; mkdir -p "$OUT"
 SRT=$(mktemp -d); trap 'rm -rf "$SRT"' EXIT
-printf '1\n00:00:00,000 --> 00:00:30,000\nsubtitle\n' > "$SRT/s.srt"
+# Styled like a real release (ffmpeg keeps <font> tags): Play on TV must send plain text.
+printf '1\n00:00:00,000 --> 00:00:30,000\n<font face="Roboto Medium">subtitle</font>\n' > "$SRT/s.srt"
 
 # make <file> <audio-specs> <sub-specs>
 #   audio spec: lang[:title][:default]   sub spec: lang[:title][:default][:forced]   ("und" = unlabelled, "-" = none)
@@ -39,6 +40,8 @@ make() {
 # Anime, dub is the default with a "Forced" signs track (common on newer streaming rips) -> Japanese + full English
 make "[GroupA] Dub Default Show - 01.mkv"        "eng:::default,jpn"                    "eng:Forced:default:forced,eng,eng:CC"
 # Anime, "Signs" default, "Dialogue" second                                              -> Japanese + Dialogue
+# Episode 2 of the same show: the player test checks the next episode starts by itself.
+make "[GroupA] Dub Default Show - 02.mkv"        "eng:::default,jpn"                    "eng:Forced:default:forced,eng,eng:CC"
 make "[GroupA] Signs First Show - 01.mkv"        "eng:::default,jpn"                    "eng:Signs:default,eng:Dialogue"
 # Dual audio with release-group track titles                                             -> JAP track + English (GJM)
 make "[GroupB] Dual Opus Show - S01E01.mkv"      "jpn:[GroupB] JAP Stereo,eng:[GroupB] ENG Stereo" "eng:English (GJM),fre,ger"

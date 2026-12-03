@@ -191,7 +191,11 @@ public sealed class Casting
             if (p is null) return null;
             if (psi.RedirectStandardOutput)
             {
-                var log = File.Create(Log);
+                // Shared, and never a reason to fail: the last cast's copy may still hold the log open for a moment
+                // (.NET emulates Windows file locks on Unix), and the log is only for diagnosing a cast that fails.
+                Stream log;
+                try { log = new FileStream(Log, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete); }
+                catch { log = Stream.Null; }
                 _ = Task.Run(async () => { try { await p.StandardOutput.BaseStream.CopyToAsync(log); } catch { } finally { log.Dispose(); } });
                 _ = p.StandardError.ReadToEndAsync();
             }
@@ -262,6 +266,7 @@ public sealed class Casting
         {
             int stoppedPolls = 0, failedPolls = 0;
             bool resumed = false, markedWatched = false;
+            double lastPosition = 0, lastDuration = 0;
             while (!cts.IsCancellationRequested)
             {
                 try { await Task.Delay(2000, cts.Token); } catch { return; }
@@ -281,17 +286,24 @@ public sealed class Casting
                     if (st.State == "PLAYING" && s.Phase != Phase.Started)
                     {
                         s.Phase = Phase.Started;
-                        if (!resumed && !s.Transcoding && s.Item.Resume > 30 && (st.Duration == 0 || s.Item.Resume < st.Duration * 0.92))
+                        if (!resumed && !s.Transcoding && s.Item.Resume > 5 && (st.Duration == 0 || s.Item.Resume < st.Duration * 0.92))
                         {
                             resumed = true;
                             _ = Ssdp.SeekAsync(control, s.Item.Resume);
                         }
                     }
+                    if (st.State == "PLAYING" && st.Duration > 0) { lastPosition = st.Position; lastDuration = st.Duration; }
                     if (!markedWatched && st.Duration > 0 && st.Position / st.Duration >= 0.92) { markedWatched = true; lib.SetWatched([s.Item], true); }
                     if (st.TransportStatus == "ERROR_OCCURRED" && !Started) { Stop(); lib.ShowToast($"{s.Tv.Name} couldn’t play this file"); done.SetResult(true); return; }
                     if (Started && st.State is "STOPPED" or "NO_MEDIA_PRESENT")
                     {
-                        if (++stoppedPolls >= 2) { Stop(); done.SetResult(true); return; }
+                        if (++stoppedPolls >= 2)
+                        {
+                            // Polls are 2 s apart, so the end can fall between them: stopping in the last moments counts.
+                            if (!markedWatched && lastDuration > 0 && (lastPosition >= lastDuration * 0.92 || lastDuration - lastPosition <= 5))
+                                lib.SetWatched([s.Item], true);
+                            Stop(); done.SetResult(true); return;
+                        }
                     }
                     else stoppedPolls = 0;
                     lib.Touch();

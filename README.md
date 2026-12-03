@@ -76,6 +76,16 @@ tests/run.sh
 
 Generates small test videos whose audio and subtitle layouts copy common release patterns (dub-first anime, "Signs" before "Dialogue", unlabelled audio, many subtitle languages), then checks that the shared core and, on a Mac, the macOS app make exactly the picks in [`tests/expected-picks.txt`](tests/expected-picks.txt). It also runs the core's unit tests (name parsing, track rules, artwork matching). Needs Docker or a .NET 10 SDK, plus ffmpeg.
 
+### Integration tests: the player and Play on TV
+
+```sh
+python3 tests/integration/run.py                                                     # macOS: the Mac app, IINA
+docker run --rm -v "$PWD:/src" reel-build python3 tests/integration/run.py           # Linux: reel-cli, mpv
+python3 tests/integration/run.py                                                     # Windows: reel-cli, mpv.net (needs the .NET SDK)
+```
+
+One suite, standard-library Python, for all three platforms. It drives Reel through its test driver ([`tests/integration/PROTOCOL.md`](tests/integration/PROTOCOL.md)) in a scratch data folder, so the real library, settings and player are never touched, and casts only to a fake DLNA TV ([`tests/fake-tv/fake_tv.py`](tests/fake-tv/fake_tv.py)) that behaves like a real one: a start delay, an advancing position, pause, seek, stop from its remote, refusing a file, going silent. It checks that the player gets the chosen tracks, reports progress, pauses, marks a file watched and starts the next episode; and that Play on TV finds the TV, waits, plays, pauses, skips, stops, resumes, sends plain-text subtitles and Japanese audio, marks a film watched at its end, and says why when the TV refuses or can't be reached. On a Mac the player tests open IINA muted for half a minute, and are skipped while the display sleeps. Needs ffmpeg, and go2tv for the TV tests.
+
 ## Privacy
 
 Reel sends titles (never files, paths or anything else) to Cinemeta for artwork. Everything else stays on your computer: the library cache, thumbnails, what you've watched and your track choices. There are no accounts, analytics or telemetry.

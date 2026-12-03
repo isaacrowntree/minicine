@@ -201,6 +201,7 @@ final class Casting {
         watcher = Task { [weak self] in
             var stoppedPolls = 0, failedPolls = 0
             var resumed = false, markedWatched = false
+            var lastPosition = 0.0, lastDuration = 0.0
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2))
                 guard let self, self.current?.id == id else { return }
@@ -215,11 +216,12 @@ final class Casting {
                 self.status = st
                 if st.state == "PLAYING", self.current?.phase != .started {
                     self.current?.phase = .started
-                    if !resumed, !s.transcoding, s.item.resume > 30, st.duration == 0 || s.item.resume < st.duration * 0.92 {
+                    if !resumed, !s.transcoding, s.item.resume > 5, st.duration == 0 || s.item.resume < st.duration * 0.92 {
                         resumed = true
                         _ = await SSDP.seek(control, to: s.item.resume)
                     }
                 }
+                if st.state == "PLAYING", st.duration > 0 { lastPosition = st.position; lastDuration = st.duration }
                 if !markedWatched, st.duration > 0, st.position / st.duration >= 0.92 {
                     markedWatched = true
                     lib.setWatched([s.item], true)
@@ -229,7 +231,13 @@ final class Casting {
                 }
                 if self.started, ["STOPPED", "NO_MEDIA_PRESENT"].contains(st.state) {
                     stoppedPolls += 1
-                    if stoppedPolls >= 2 { self.stop(); return }
+                    if stoppedPolls >= 2 {
+                        // Polls are 2 s apart, so the end can fall between them: stopping in the last moments counts.
+                        if !markedWatched, lastDuration > 0, lastPosition >= lastDuration * 0.92 || lastDuration - lastPosition <= 5 {
+                            lib.setWatched([s.item], true)
+                        }
+                        self.stop(); return
+                    }
                 } else { stoppedPolls = 0 }
             }
         }

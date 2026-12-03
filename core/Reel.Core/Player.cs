@@ -122,13 +122,18 @@ public sealed class Player
         {
             if (!Paths.IsWindows) try { File.Delete(Paths.IpcServer); } catch { }
             seekToStart = fromStart;
-            var psi = new ProcessStartInfo(exe) { UseShellExecute = false };
+            // Its terminal output is discarded: inherited, it would interleave with whatever Reel writes (the test driver's replies).
+            var psi = new ProcessStartInfo(exe) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
             // REEL_PLAYER_ARGS (integration tests): replaces full screen with these flags, e.g. --vo=null --ao=null.
             var look = Environment.GetEnvironmentVariable("REEL_PLAYER_ARGS") is { Length: > 0 } t ? t.Split(' ', StringSplitOptions.RemoveEmptyEntries) : ["--fs", "--force-window=immediate"];
             foreach (var a in look.Concat(new[] { "--keep-open=yes", $"--input-ipc-server={Paths.IpcServer}",
                                       "--save-position-on-quit=yes", $"--watch-later-directory={Paths.WatchLater}", item.Path }))
                 psi.ArgumentList.Add(a);
-            Process.Start(psi);
+            if (Process.Start(psi) is { } proc)
+            {
+                proc.OutputDataReceived += (_, _) => { }; proc.ErrorDataReceived += (_, _) => { };
+                proc.BeginOutputReadLine(); proc.BeginErrorReadLine();
+            }
             for (var i = 0; i < 60 && ipc is null; i++) { await Task.Delay(250); Attach(launched: true); }
         }
         finally { launching = false; }
