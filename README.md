@@ -25,7 +25,8 @@
 - **Voice and automation (macOS).** Siri, Shortcuts and Spotlight know Reel's actions: "Play Pioneer One in Reel", "Continue watching in Reel", "Search Reel", "Pause Reel", "Next episode in Reel". Any launcher, script or assistant can do the same through links: `reel://play?title=metropolis`, `reel://open?title=…`, `reel://search?q=…`, `reel://continue`, `reel://pause`, `reel://next`, `reel://stop`.
 - **Trailers (macOS).** After a few seconds on the banner, the artwork fades into the title's trailer, muted, like Netflix (Settings turns it off). Every title's page has a Trailer button. Trailers stream from YouTube's privacy-enhanced player only when shown, and pause when Reel's window is hidden.
 - **Recaps and season trailers (macOS).** A show's page lists YouTube recaps of the season before the one you're up to, and trailers for your current season, found with [yt-dlp](https://github.com/yt-dlp/yt-dlp) (no API key). You choose which to watch; nothing is picked for you.
-- **Play on TV (macOS).** Sends a title to a smart TV over DLNA through [go2tv](https://github.com/alexballas/go2tv), the way IINA does the playing. The original file plays on the TV (HDR intact) with Reel's subtitle choice; TVs are found on the network or added by address. `tests/fake-tv/` is a DLNA TV in Docker for testing without one.
+- **Play on TV (macOS, Windows, Linux).** Sends a title or any episode to a smart TV over DLNA through [go2tv](https://github.com/alexballas/go2tv), the way IINA does the playing. The original file plays on the TV (HDR intact) with Reel's subtitle choice, as plain text. TVs play a file's default audio, so a different chosen track (Japanese) is made the default in an APFS/reflink clone of the file with `mkvpropedit`: no extra disk space, and seeking, resume and subtitles still work. Reel reads the TV's own state over UPnP: a "waiting" hint (accept the connection on the TV), live position, pause/seek/stop, resume, and a clear message when the TV can't be reached or refuses. TVs are found on the network or added by address. `tests/fake-tv/` is a DLNA TV in Docker for testing without one; `Reel --cast-test <title> <TV address>` checks a real one.
+- **Details.** The IMDb rating links to IMDb; cast, director and writer names show a card with their photo and an IMDb link on hover. Writers, country, awards, status, and episode air dates and ratings. Genre rows on Home, Movies and Shows; search matches genres and people too.
 - **Feels like a streaming app.** On the Mac, a card's artwork grows into the details panel and back, cards tilt toward the pointer, the banner rotates through featured titles with a slow drift, and each title tints the page with its own colour. Reduce Motion turns the movement off.
 
 | A show | A film |
@@ -52,7 +53,7 @@ All three need **ffmpeg** (for ffprobe and thumbnails) and an mpv-based player.
 
 ```sh
 brew install ffmpeg mpv xcodegen && brew install --cask iina
-brew install yt-dlp && brew install --cask go2tv      # optional: recaps, and Play on TV
+brew install yt-dlp mkvtoolnix && brew install --cask go2tv   # optional: recaps, Play on TV (+ Japanese audio on TVs)
 macos/build.sh install        # builds Reel.app into ~/Applications
 ```
 

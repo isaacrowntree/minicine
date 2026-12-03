@@ -5,7 +5,9 @@
 - Scans the folders the user chooses (asked on first launch; add, change or remove them in Settings), parses release-style file names into films and shows, reads every audio/subtitle track with ffprobe, and fetches artwork, logos, cast and episode names from Cinemeta (no API key).
 - Plays in an external player driven over mpv's JSON IPC socket: one reused window, live progress, watched at 92% or end, auto-play next episode.
 - Picks audio and subtitles: Japanese audio + full English subtitles for anime, English subtitles for other non-English audio; a user's change is remembered per track pattern.
-- macOS: muted trailers in the banner and on title pages (YouTube embed, can be turned off); recaps of the previous season and current-season trailers listed for the user to choose (yt-dlp); Play on TV over DLNA through go2tv (original file plus the chosen subtitles).
+- Details pages: IMDb rating linking to IMDb, cast/director/writer hover cards (photo, known for, IMDb link), writers, country, awards, status, episode air dates and ratings. Genre rows on the home, Movies and Shows pages.
+- Play on TV (macOS, Windows, Linux) over DLNA through go2tv: the original file with the chosen subtitles (plain text) and audio (a non-default track is made the default in an APFS/reflink clone with mkvpropedit, so no disk cost); status read from the TV over UPnP (waiting, loading, playing with position), pause/seek/stop, resume, watched at 92%, clear errors when the TV can't be reached or refuses.
+- macOS: muted trailers in the banner and on title pages (YouTube embed, can be turned off); recaps of the previous season and current-season trailers listed for the user to choose (yt-dlp).
 - Works offline: metadata, artwork and episode stills are cached on disk.
 - macOS: Siri/Shortcuts/Spotlight actions (App Intents) and reel:// links (play, open, search, continue, pause, next, stop).
 - Source: https://github.com/isaacrowntree/reel · Downloads: https://github.com/isaacrowntree/reel/releases/latest · Docs: https://isaacrowntree.com/reel/

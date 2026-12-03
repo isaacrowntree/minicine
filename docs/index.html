@@ -105,7 +105,7 @@
             <article class="fcard">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3z M3 15l5-5 4 4 3-3 6 6" /></svg>
               <h3>Artwork, no account</h3>
-              <p>Backdrops, title logos, ratings, cast, and episode names and stills come from Cinemeta, which needs no API key. Only titles are looked up.</p>
+              <p>Backdrops, title logos, ratings, cast, writers, awards, and episode names, stills and air dates come from Cinemeta, which needs no API key. Titles fall into genre rows; hover over a cast member for their photo and IMDb page.</p>
             </article>
             <article class="fcard">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12 M6 9l6 6 6-6 M4 20h16" /></svg>
@@ -140,7 +140,7 @@
             <article class="fcard">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v11H3z M8 21h8 M12 17v4" /></svg>
               <h3>Play on your TV</h3>
-              <p>Send a title to a smart TV over DLNA with go2tv. The TV plays the original file, HDR intact, with the subtitles Reel chose. <em>(Mac)</em></p>
+              <p>Send a title or episode to a smart TV over DLNA with go2tv. The original file, HDR intact, with the audio and subtitles Reel chose (Japanese too, at no disk cost), live progress, pause and seek, and it resumes where you left off.</p>
             </article>
           </div>
         </div>
@@ -220,6 +220,7 @@ open "reel://search?q=charade"</code></pre>
               <p class="platform__sub">SwiftUI · plays in IINA · macOS 15+</p>
               <pre><code>brew install ffmpeg mpv xcodegen yt-dlp
 brew install --cask iina go2tv
+brew install mkvtoolnix   # optional: anime on a TV in Japanese
 git clone https://github.com/isaacrowntree/reel
 reel/macos/build.sh install</code></pre>
               <p class="platform__note">No prebuilt Mac app yet: an unsigned one would be blocked by Gatekeeper. Building takes about a minute with Xcode. yt-dlp (recaps) and go2tv (Play on TV) are optional.</p>
@@ -233,7 +234,7 @@ reel/macos/build.sh install</code></pre>
               </div>
               <pre><code>winget install mpv.net
 winget install Gyan.FFmpeg</code></pre>
-              <p class="platform__note">Unsigned, so SmartScreen asks once: More info, then Run anyway.</p>
+              <p class="platform__note">Unsigned, so SmartScreen asks once: More info, then Run anyway. For Play on TV, put <a href="https://github.com/alexballas/go2tv/releases/latest">go2tv</a>'s <code>go2tv.exe</code> in <code>%LOCALAPPDATA%\Programs\go2tv</code>.</p>
             </article>
             <article class="platform" data-os="linux">
               <h3>Linux</h3>
@@ -243,7 +244,7 @@ winget install Gyan.FFmpeg</code></pre>
                 <a class="btn btn--ghost" href="https://github.com/isaacrowntree/reel/releases/latest/download/Reel-linux-arm64.tar.gz">arm64</a>
               </div>
               <pre><code>sudo apt install mpv ffmpeg libgtk-4-1 libadwaita-1-0</code></pre>
-              <p class="platform__note">Untar and run <code>reel/reel</code>. A desktop entry and icon are included.</p>
+              <p class="platform__note">Untar and run <code>reel/reel</code>. A desktop entry and icon are included. For Play on TV, put <a href="https://github.com/alexballas/go2tv/releases/latest">go2tv</a> in <code>~/.local/bin</code> (and <code>mkvtoolnix</code> for anime in Japanese).</p>
             </article>
           </div>
           <p class="download__more">Or build Windows and Linux yourself with Docker: <code>docker run --rm -v "$PWD:/src" reel-build ./docker/build.sh</code>. Details in the <a href="https://github.com/isaacrowntree/reel#building">README</a>.</p>
