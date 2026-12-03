@@ -231,6 +231,7 @@ final class Casting {
 
     /// Text subtitle track → .srt next to Reel's data, for go2tv's -s. Picture subtitles (PGS, DVD) can't be converted.
     /// Kept between casts (keyed by file and track), since reading a whole file for its subtitles takes a while.
+    /// `-c:s text` writes the words only: TVs show styling markup (ASS → <font …> tags) as text.
     static func extractSubtitles(_ item: Item, _ sub: Track) async -> URL? {
         guard ["subrip", "ass", "ssa", "mov_text", "webvtt", "text"].contains(sub.codec), let ff = Shell.tool("ffmpeg") else { return nil }
         let dir = Paths.data.appending(path: "cast")
@@ -238,28 +239,13 @@ final class Casting {
         let out = dir.appending(path: "\(item.id)-\(item.size)-s\(sub.n)-plain.srt")
         if let a = try? FileManager.default.attributesOfItem(atPath: out.path), (a[.size] as? Int ?? 0) > 0 { return out }
         let tmp = dir.appending(path: "\(UUID().uuidString).srt")
-        await Shell.run(ff, ["-v", "error", "-y", "-i", item.url.path, "-map", "0:s:\(sub.n - 1)", "-c:s", "srt", tmp.path], timeout: 180)
+        await Shell.run(ff, ["-v", "error", "-y", "-i", item.url.path, "-map", "0:s:\(sub.n - 1)", "-c:s", "text", tmp.path], timeout: 180)
         guard let a = try? FileManager.default.attributesOfItem(atPath: tmp.path), (a[.size] as? Int ?? 0) > 0 else {
             try? FileManager.default.removeItem(at: tmp); return nil
-        }
-        // TVs show markup as text: ffmpeg turns ASS styling into <font …> tags, so keep only the words.
-        if let raw = try? String(contentsOf: tmp, encoding: .utf8) {
-            try? plainSRT(raw).write(to: tmp, atomically: true, encoding: .utf8)
         }
         try? FileManager.default.removeItem(at: out)
         try? FileManager.default.moveItem(at: tmp, to: out)
         return out
-    }
-
-    /// SRT with every tag (<font>, <i>, <b>, <u>), ASS override block ({\an8}) and \N line break turned into plain text.
-    nonisolated static func plainSRT(_ s: String) -> String {
-        var t = s.replacingOccurrences(of: "\r\n", with: "\n")
-        t = t.replacingOccurrences(of: "\\\\[Nn]", with: "\n", options: .regularExpression)
-        t = t.replacingOccurrences(of: "\\\\h", with: " ", options: .regularExpression)
-        t = t.replacingOccurrences(of: "\\{[^}]*\\}", with: "", options: .regularExpression)
-        t = t.replacingOccurrences(of: "</?[A-Za-z][^>]*>", with: "", options: .regularExpression)
-        for (e, c) in [("&lt;", "<"), ("&gt;", ">"), ("&amp;", "&"), ("&quot;", "\""), ("&nbsp;", " ")] { t = t.replacingOccurrences(of: e, with: c) }
-        return t
     }
 
     static func askForGo2TV() {
