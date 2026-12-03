@@ -39,10 +39,13 @@ enum DetailRenderer {
         guard let i = args.firstIndex(of: "--render-home"), i + 1 < args.count else { return }
         NSApplication.shared.setActivationPolicy(.prohibited)
         let lib = Library()
-        let deadline = Date().addingTimeInterval(90)
-        while !lib.loaded && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
-        RunLoop.main.run(until: Date().addingTimeInterval(10))   // metadata + artwork
-        preload(lib.titles)
+        // REEL_RENDER_LOADING=1: the screen as it looks before the first scan finishes.
+        if ProcessInfo.processInfo.environment["REEL_RENDER_LOADING"] == nil {
+            let deadline = Date().addingTimeInterval(90)
+            while !lib.loaded && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+            RunLoop.main.run(until: Date().addingTimeInterval(10))   // metadata + artwork
+            preload(lib.titles)
+        }
         let view = ContentView().environment(lib).environment(\.reelStatic, true).environment(\.colorScheme, .dark).frame(width: 1400, height: 900).background(Color.bg)
         write(view, to: URL(fileURLWithPath: args[i + 1]))
     }

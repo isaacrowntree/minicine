@@ -375,10 +375,15 @@ final class PTYProcess: @unchecked Sendable {
     /// `log`: where its screen output goes (kept for diagnosing a cast that doesn't start).
     init?(_ exe: String, _ args: [String], log: URL? = nil, onExit: @escaping @Sendable () -> Void) {
         let argv: [UnsafeMutablePointer<CChar>?] = ([exe] + args).map { strdup($0) } + [nil]
-        defer { argv.forEach { free($0) } }
+        // An app opened from the Dock has no TERM, and go2tv's screen won't start without one.
+        var env = ProcessInfo.processInfo.environment
+        env["TERM"] = "xterm-256color"
+        let envp: [UnsafeMutablePointer<CChar>?] = env.map { strdup("\($0.key)=\($0.value)") } + [nil]
+        defer { argv.forEach { free($0) }; envp.forEach { free($0) } }
         var m: Int32 = 0
-        let p = forkpty(&m, nil, nil, nil)
-        if p == 0 { execv(exe, argv); _exit(127) }   // child: nothing but exec after fork
+        var size = winsize(ws_row: 40, ws_col: 120, ws_xpixel: 0, ws_ypixel: 0)
+        let p = forkpty(&m, nil, nil, &size)
+        if p == 0 { execve(exe, argv, envp); _exit(127) }   // child: nothing but exec after fork
         guard p > 0 else { return nil }
         pid = p
         master = m

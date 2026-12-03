@@ -49,6 +49,7 @@ struct NavRow: Identifiable {
 
 struct ContentView: View {
     @Environment(Library.self) private var lib
+    @Environment(\.openSettings) private var openSettings
     @State private var tab: Tab = .home
     @State private var query = ""
     @State private var detail: Title?
@@ -98,7 +99,10 @@ struct ContentView: View {
                 MaybeScroll(axis: .vertical, onOffset: { scrollY = $0 }) {
                     VStack(alignment: .leading, spacing: 0) {
                         Group {
-                            if !built.featured.isEmpty {
+                            if !lib.loaded && built.rows.isEmpty && query.isEmpty {
+                                SkeletonHome(width: size.width, heroHeight: heroH, pad: pad, cardW: cardW, gap: gap)
+                                    .transition(.opacity)
+                            } else if !built.featured.isEmpty {
                                 HeroView(titles: built.featured, index: $heroIndex, pad: pad, height: heroH, scrollY: scrollY,
                                          pageTint: pageTint, paused: detail != nil || lib.player.isActive,
                                          play: { lib.play($0.item) }, info: { open($0, from: nil) })
@@ -107,7 +111,7 @@ struct ContentView: View {
                             }
                         }
                         .id("top")
-                        if built.rows.isEmpty { emptyState }
+                        if built.rows.isEmpty && (lib.loaded || !query.isEmpty) { emptyState }
                         VStack(alignment: .leading, spacing: 0) {
                             ForEach(built.rows) { row in rowView(row) }
                         }
@@ -315,22 +319,27 @@ struct ContentView: View {
     }
 
     private var emptyState: some View {
-        VStack(spacing: 18) {
-            if lib.roots.isEmpty {
-                Text("Reel isn’t watching any folders yet.").font(.system(size: 17, weight: .semibold))
-                Text("Choose the folders where your films and shows are.").foregroundStyle(Color.dim)
-                Pill(label: "Choose Folders…", icon: "folder.badge.plus", primary: true) { lib.addFolders(FolderPanel.pick()) }
-                    .padding(.top, 4)
+        let folders = lib.roots.map { $0.path.replacingOccurrences(of: Paths.home.path, with: "~") }
+        return Group {
+            if !query.isEmpty {
+                EmptyMessage(symbol: "magnifyingglass", title: "No results for “\(query)”",
+                             message: "Check the spelling, or try a show, a film or an actor’s name.") {
+                    Pill(label: "Clear Search", icon: "xmark") { query = "" }
+                }
+            } else if lib.roots.isEmpty {
+                EmptyMessage(symbol: "film.stack", title: "Bring your films and shows",
+                             message: "Choose the folders where your videos are. Reel finds the films, shows and episodes, and adds posters and details.") {
+                    Pill(label: "Choose Folders…", icon: "folder.badge.plus", primary: true) { lib.addFolders(FolderPanel.pick()) }
+                }
             } else {
-                Text(lib.loaded ? (query.isEmpty ? "No videos found in \(lib.roots.map { $0.path.replacingOccurrences(of: Paths.home.path, with: "~") }.joined(separator: ", "))." : "Nothing matches “\(query)”.") : "Scanning your folders…")
-                    .foregroundStyle(Color.dim)
-                if lib.loaded && query.isEmpty {
-                    Pill(label: "Add Folders…", icon: "folder.badge.plus") { lib.addFolders(FolderPanel.pick()) }
+                EmptyMessage(symbol: "film.stack", title: "No videos yet",
+                             message: "Nothing to play in \(ListFormatter.localizedString(byJoining: folders)) so far. Videos show up here as soon as they’re added.") {
+                    Pill(label: "Add Folders…", icon: "folder.badge.plus", primary: true) { lib.addFolders(FolderPanel.pick()) }
+                    Pill(label: "Change Folders…", icon: "gearshape") { openSettings() }
                 }
             }
         }
-        .frame(maxWidth: .infinity)
-        .padding(.top, size.height * 0.28)
+        .padding(.top, max(40, size.height * 0.2))
     }
 
     // MARK: Top bar
