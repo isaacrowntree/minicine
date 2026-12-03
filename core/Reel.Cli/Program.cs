@@ -2,6 +2,8 @@ using Reel;
 
 // reel-cli --dump-tracks [folder]   prints each file's tracks and what Reel would pick (same output as `Reel --dump-tracks` on macOS)
 // reel-cli --list [folder]          prints the library as Reel groups it
+// reel-cli --driver                 integration-test driver (JSON lines on stdin/stdout; tests/integration/PROTOCOL.md)
+if (args.FirstOrDefault() == "--driver") return Driver.Run();
 var folder = args.Length > 1 ? args[1] : Paths.DefaultDownloads();
 switch (args.FirstOrDefault())
 {
@@ -26,6 +28,7 @@ switch (args.FirstOrDefault())
             Console.WriteLine($"{t.Type,-6} {t.DisplayTitle} {(t.DisplayYear is { } y ? $"({y})" : "")} {(t.Type == TitleType.Show ? $"{t.Episodes.Count} eps" : Util.Duration(t.Item.Probe.Duration))} [{string.Join(", ", t.Item.Badges)}]");
         break;
     default:
-        Console.WriteLine("usage: reel-cli --dump-tracks [folder] | --list [folder]");
+        Console.WriteLine("usage: reel-cli --dump-tracks [folder] | --list [folder] | --driver");
         break;
 }
+return 0;

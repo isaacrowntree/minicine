@@ -56,9 +56,11 @@ final class Casting {
 
     static let addressesKey = "tvAddresses"
     /// Stored (not read from UserDefaults on each access) so views observing it update when one is added or removed.
-    var addresses: [String] = UserDefaults.standard.stringArray(forKey: Casting.addressesKey) ?? [] {
-        didSet { UserDefaults.standard.set(addresses, forKey: Casting.addressesKey); search(force: true) }
+    var addresses: [String] = Casting.defaults.stringArray(forKey: Casting.addressesKey) ?? [] {
+        didSet { Casting.defaults.set(addresses, forKey: Casting.addressesKey); search(force: true) }
     }
+    /// Test runs (REEL_DATA set) keep their TV addresses out of the real settings.
+    static let defaults = ProcessInfo.processInfo.environment["REEL_DATA"] == nil ? UserDefaults.standard : UserDefaults(suiteName: "com.isaacrowntree.reel.test")!
 
     static var go2tv: String? {
         ["/Applications/Go2TV.app/Contents/MacOS/go2tv", "\(NSHomeDirectory())/Applications/Go2TV.app/Contents/MacOS/go2tv"]

@@ -12,6 +12,7 @@ struct ReelApp: App {
         DetailRenderer.renderOnboardingIfAsked()
         Demo.startIfAsked()
         CastTest.runIfAsked()
+        Driver.runIfAsked()
     }
 
     var body: some Scene {

@@ -460,7 +460,11 @@ final class Library {
 
     func reveal(_ item: Item) { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
 
+    /// Every toast, for the test driver.
+    @ObservationIgnored var onToast: ((String) -> Void)?
+
     func showToast(_ s: String, item: Item? = nil) {
+        onToast?(s)
         toast = s
         toastItem = item
         toastTask?.cancel()
@@ -528,7 +532,7 @@ final class Library {
         for t in titles where t.type == .show { await prefetchStills(for: t.item, meta: t.meta) }
     }
 
-    nonisolated static let metaVersion = 6
+    nonisolated static let metaVersion = 7
 
     nonisolated static func cinemeta(title: String, year: Int?, series: Bool, name: String) async throws -> Meta? {
         let type = series ? "series" : "movie"
@@ -549,6 +553,13 @@ final class Library {
         m.genres = (detail["genres"] as? [String] ?? detail["genre"] as? [String])?.map(htmlText)
         m.cast = (detail["cast"] as? [String])?.map(htmlText)
         m.director = (detail["director"] as? [String])?.map(htmlText)
+        func text(_ k: String) -> String? { (detail[k] as? String).map(htmlText)?.trimmed.orNil }
+        m.writer = (detail["writer"] as? [String])?.map(htmlText).filter { !$0.isEmpty }.orNil
+        m.country = text("country")
+        m.awards = text("awards")
+        m.status = text("status")
+        m.runtime = text("runtime")
+        m.released = text("released")
         m.version = metaVersion
         let trailerIDs = (detail["trailers"] as? [[String: Any]])?.compactMap { $0["source"] as? String }
             ?? (detail["trailerStreams"] as? [[String: Any]])?.compactMap { $0["ytId"] as? String }
@@ -560,7 +571,9 @@ final class Library {
                 let name = htmlText(v["name"] as? String ?? v["title"] as? String ?? "").trimmed
                 let ov = (v["overview"] as? String ?? v["description"] as? String).map(htmlText)?.trimmed
                 return EpisodeMeta(season: s, episode: e, name: name, overview: ov?.isEmpty == false ? ov : nil,
-                                   still: v["thumbnail"] as? String)
+                                   still: v["thumbnail"] as? String,
+                                   aired: v["firstAired"] as? String ?? v["released"] as? String,
+                                   rating: Double(v["rating"] as? String ?? "") ?? (v["rating"] as? Double))
             }
         }
         m.backdrop = await saveImage("https://images.metahub.space/background/large/\(imdb)/img", "\(name)-b.jpg")

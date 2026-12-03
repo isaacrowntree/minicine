@@ -83,9 +83,12 @@ final class Player {
     @ObservationIgnored private var seekToStart = false
     @ObservationIgnored private var launching = false
     @ObservationIgnored private var ignoreTrackEventsUntil = Date.distantPast
-    @ObservationIgnored private var aid: Int?
-    @ObservationIgnored private var sid: Int?
+    @ObservationIgnored private(set) var aid: Int?
+    @ObservationIgnored private(set) var sid: Int?
     private let sockPath = Paths.data.appending(path: "mpv.sock").path
+
+    /// REEL_PLAYER_ARGS (integration tests): replaces full screen with these player flags, e.g. muted and windowed.
+    static let testArgs = ProcessInfo.processInfo.environment["REEL_PLAYER_ARGS"].map { $0.split(separator: " ").map(String.init) }
 
     static var autoplayNext: Bool {
         UserDefaults.standard.object(forKey: "autoplayNext") as? Bool ?? true
@@ -106,10 +109,10 @@ final class Player {
         let exe: String, args: [String]
         if FileManager.default.isExecutableFile(atPath: Paths.iinaCLI) {
             exe = Paths.iinaCLI
-            args = ["--no-stdin", "--mpv-fs=yes", "--mpv-input-ipc-server=\(sockPath)", item.url.path]
+            args = ["--no-stdin"] + (Player.testArgs ?? ["--mpv-fs=yes"]) + ["--mpv-input-ipc-server=\(sockPath)", item.url.path]
         } else if let mpv = Shell.tool("mpv") {
             exe = mpv
-            args = ["--fs", "--force-window=immediate", "--keep-open=yes", "--input-ipc-server=\(sockPath)",
+            args = (Player.testArgs ?? ["--fs", "--force-window=immediate"]) + ["--keep-open=yes", "--input-ipc-server=\(sockPath)",
                     "--save-position-on-quit=yes", "--watch-later-directory=\(Paths.watchLater.path)", item.url.path]
         } else {
             Player.askForPlayer(item)

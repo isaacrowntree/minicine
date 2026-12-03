@@ -73,6 +73,12 @@ struct Meta: Codable, Hashable, Sendable {
     var genres: [String]?
     var cast: [String]?
     var director: [String]?
+    var writer: [String]?
+    var country: String?
+    var awards: String?
+    var status: String?        // shows: "Continuing", "Ended"
+    var runtime: String?       // "24 min"
+    var released: String?      // ISO date of first release
     var episodes: [EpisodeMeta]?
     var trailers: [String]?    // YouTube video IDs, best first
     var version: Int?          // bump Library.metaVersion to refetch older entries
@@ -91,6 +97,20 @@ struct EpisodeMeta: Codable, Hashable, Sendable {
     var name: String
     var overview: String?
     var still: String?        // official episode image (remote URL)
+    var aired: String? = nil  // ISO date it first aired
+    var rating: Double? = nil
+}
+
+extension Meta {
+    var imdbURL: URL? { imdbID.flatMap { URL(string: "https://www.imdb.com/title/\($0)/") } }
+}
+
+/// "13 Sep 2024" from an ISO date ("2024-09-13T00:00:00.000Z").
+func formatAirDate(_ iso: String?) -> String? {
+    guard let iso, iso.count >= 10 else { return nil }
+    let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
+    guard let d = f.date(from: String(iso.prefix(10))) else { return nil }
+    return d.formatted(.dateTime.day().month(.abbreviated).year())
 }
 
 struct Item: Identifiable, Hashable, Sendable {
@@ -252,4 +272,9 @@ enum Parser {
         }
         return p
     }
+}
+
+extension Collection {
+    /// Nil instead of empty (for optional metadata fields).
+    var orNil: Self? { isEmpty ? nil : self }
 }

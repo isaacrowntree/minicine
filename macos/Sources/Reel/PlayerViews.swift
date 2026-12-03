@@ -219,21 +219,47 @@ struct TrackPanel: View {
 /// "Play on TV ▸": the TVs Reel has found (go2tv does the sending).
 struct PlayOnTVMenu: View {
     let item: Item
+    var body: some View {
+        Menu("Play on TV") { PlayOnTVItems(item: item) }
+    }
+}
+
+/// The TVs to choose from, for a menu.
+struct PlayOnTVItems: View {
+    let item: Item
     @Environment(Library.self) private var lib
     private var casting: Casting { .shared }
     var body: some View {
-        Menu("Play on TV") {
-            if casting.devices.isEmpty {
-                Text(casting.searching ? "Looking for TVs…" : "No TVs found")
-            }
-            ForEach(casting.devices) { tv in
-                Button(tv.name) { casting.cast(item, to: tv, lib: lib) }
-            }
-            Divider()
-            if let a = casting.active { Button("Stop Playing on \(a.tv)") { casting.stop() } }
-            Button("Look for TVs Again") { casting.search(force: true) }
-            SettingsLink { Text("Add a TV by Address…") }
+        if casting.devices.isEmpty {
+            Text(casting.searching ? "Looking for TVs…" : "No TVs found")
         }
+        ForEach(casting.devices) { tv in
+            Button(tv.name, systemImage: "tv") { casting.cast(item, to: tv, lib: lib) }
+        }
+        Divider()
+        if let a = casting.active { Button("Stop Playing on \(a.tv)") { casting.stop() } }
+        Button("Look for TVs Again") { casting.search(force: true) }
+        SettingsLink { Text("Add a TV by Address…") }
+    }
+}
+
+/// A TV button (on episode rows): opens the list of TVs to send this video to.
+struct CastButton: View {
+    let item: Item
+    @State private var hover = false
+    var body: some View {
+        Menu { PlayOnTVItems(item: item) } label: {
+            Image(systemName: "tv")
+                .font(.system(size: 13, weight: .semibold))
+                .frame(width: 30, height: 30)
+                .background(Color.white.opacity(hover ? 0.16 : 0.08), in: Circle())
+                .contentShape(Circle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .onHover { hover = $0 }
+        .onAppear { Casting.shared.search() }
+        .help("Play on TV")
+        .accessibilityLabel("Play on TV")
     }
 }
 

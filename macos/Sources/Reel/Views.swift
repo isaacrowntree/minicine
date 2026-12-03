@@ -219,6 +219,16 @@ struct ContentView: View {
 
     // MARK: Rows
 
+    /// One strip per genre (from the metadata) with at least two titles, the biggest first. Highly rated titles lead.
+    private func genreRows(_ list: [Title], max: Int) -> [(String, [Title], Bool)] {
+        var byGenre: [String: [Title]] = [:]
+        for t in list { for g in t.meta?.genres ?? [] { byGenre[g, default: []].append(t) } }
+        return byGenre.filter { $0.value.count >= 2 && $0.value.count < list.count }
+            .sorted { $0.value.count != $1.value.count ? $0.value.count > $1.value.count : $0.key < $1.key }
+            .prefix(max)
+            .map { g in (g.key, g.value.sorted { ($0.meta?.rating ?? 0) > ($1.meta?.rating ?? 0) }, true) }
+    }
+
     private func buildRows() -> (featured: [Title], rows: [NavRow]) {
         let all = lib.titles
         var sections: [(String, [Title], Bool)] = []
@@ -228,13 +238,17 @@ struct ContentView: View {
         if !query.isEmpty {
             let q = query.lowercased()
             let hits = all.filter {
-                ($0.title + " " + ($0.meta?.tmdbTitle ?? "") + " " + ($0.type == .show ? "" : $0.item.url.lastPathComponent))
-                    .lowercased().contains(q)
+                ([$0.title, $0.meta?.tmdbTitle ?? "", $0.type == .show ? "" : $0.item.url.lastPathComponent]
+                 + ($0.meta?.genres ?? []) + ($0.meta?.cast ?? []) + ($0.meta?.director ?? []))
+                    .joined(separator: " ").lowercased().contains(q)
             }
             sections = [("Results for “\(query)”", hits, false)]
         } else if tab != .home {
             let type: TitleType = tab == .movie ? .movie : tab == .show ? .show : .video
-            sections = [(tab.rawValue, all.filter { $0.type == type }.sorted { $0.added > $1.added }, false)]
+            let list = all.filter { $0.type == type }.sorted { $0.added > $1.added }
+            // Rows by genre first (when there are enough titles for them to help), then everything.
+            let genres = list.count >= 6 ? genreRows(list, max: 8) : []
+            sections = genres + [(genres.isEmpty ? tab.rawValue : "All \(tab.rawValue.lowercased())", list, false)]
         } else {
             let cont = all.filter { $0.item.inProgress || ($0.type == .show && $0.played != nil && !$0.item.watched && $0.episodes.contains(where: \.watched)) }.sorted { ($0.played ?? .distantPast) > ($1.played ?? .distantPast) }
             let features = all.filter { $0.type != .video }
@@ -251,6 +265,7 @@ struct ContentView: View {
                 ("Shows", recent.filter { $0.type == .show }, true),
                 ("Movies", recent.filter { $0.type == .movie }, true),
                 ("4K & HDR", fancy.count >= 2 ? fancy : [], true),
+            ] + genreRows(recent, max: 5) + [
                 ("Other videos", all.filter { $0.type == .video }.sorted { $0.added > $1.added }, true),
             ]
         }
@@ -656,14 +671,33 @@ struct Badges: View {
 struct MetaLine: View {
     let title: Title
     var full = false
+    var genres = true
     var body: some View {
         HStack(spacing: 10) {
             if let y = title.displayYear { Text(String(y)) }
-            if let r = title.meta?.rating, r > 0 { Text("★ \(String(format: "%.1f", r))") }
+            if let r = title.meta?.rating, r > 0 {
+                if full, let url = title.meta?.imdbURL {
+                    // In the details: the rating opens the title on IMDb.
+                    Link(destination: url) {
+                        HStack(spacing: 4) {
+                            Text("IMDb").font(.system(size: 10, weight: .heavy)).foregroundStyle(.black)
+                                .padding(.horizontal, 4).padding(.vertical, 1)
+                                .background(Color(red: 0.96, green: 0.77, blue: 0.09), in: RoundedRectangle(cornerRadius: 3))
+                            Text(String(format: "%.1f", r)).foregroundStyle(.white.opacity(0.9))
+                            Image(systemName: "arrow.up.right").font(.system(size: 9, weight: .bold))
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .pointerStyle(.link)
+                    .help("Open on IMDb")
+                } else {
+                    Text("★ \(String(format: "%.1f", r))")
+                }
+            }
             if title.type == .show { Text("\(title.episodes.count) episode\(title.episodes.count == 1 ? "" : "s")") }
             else { Text(formatDuration(title.item.probe.duration)) }
             Badges(item: title.item)
-            if full, let g = title.meta?.genres, !g.isEmpty { Text(g.prefix(3).joined(separator: ", ")) }
+            if full, genres, let g = title.meta?.genres, !g.isEmpty { Text(g.prefix(3).joined(separator: ", ")) }
         }
         .font(.system(size: 13))
         .foregroundStyle(Color.dim)
@@ -761,6 +795,16 @@ struct DetailView: View {
                         .help("Close (Esc)")
                 }
                 .background(RoundedRectangle(cornerRadius: 16).fill(.black).shadow(color: .black.opacity(0.75), radius: 40, y: 18))
+                // A glow in the artwork's colour spilling out around the dialog, like light off the screen.
+                .background {
+                    RoundedRectangle(cornerRadius: 40)
+                        .fill(ambient.mix(with: .white, by: 0.08))
+                        .padding(-18)
+                        .blur(radius: 70)
+                        .opacity(appeared ? 0.55 : 0)
+                        .animation(Motion.gentle, value: ambient)
+                        .allowsHitTesting(false)
+                }
                 .padding(.top, 36)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -787,7 +831,7 @@ struct DetailView: View {
             VStack(alignment: .leading, spacing: 30) {
                 HStack(alignment: .top, spacing: 48) {
                     VStack(alignment: .leading, spacing: 14) {
-                        MetaLine(title: title, full: false)
+                        MetaLine(title: title, full: true, genres: false)
                         if let o = title.meta?.overview {
                             Text(o).font(.system(size: 16)).lineSpacing(3).foregroundStyle(.white.opacity(0.88))
                                 .fixedSize(horizontal: false, vertical: true)
@@ -951,9 +995,18 @@ struct DetailView: View {
         let video = ([it.res == "4K" ? "4K" : "\(it.probe.height)p", it.probe.hdr == "DV" ? "Dolby Vision" : it.probe.hdr]
             .filter { !$0.isEmpty } + ["\(it.probe.bitDepth)-bit \(it.codecName)"]).joined(separator: " · ")
         return VStack(alignment: .leading, spacing: 11) {
-            if let c = title.meta?.cast, !c.isEmpty { Fact(label: "Cast", value: c.prefix(3).joined(separator: ", ")) }
-            if let d = title.meta?.director, !d.isEmpty { Fact(label: "Director", value: d.prefix(2).joined(separator: ", ")) }
+            if let c = title.meta?.cast, !c.isEmpty { PeopleFact(label: "Cast", names: Array(c.prefix(3))) }
+            if let d = title.meta?.director, !d.isEmpty { PeopleFact(label: "Director", names: Array(d.prefix(2))) }
+            if let w = title.meta?.writer, !w.isEmpty { PeopleFact(label: w.count == 1 ? "Writer" : "Writers", names: Array(w.prefix(2))) }
             if let g = title.meta?.genres, !g.isEmpty { Fact(label: "Genres", value: g.prefix(3).joined(separator: ", ")) }
+            if title.type == .show, let st = title.meta?.status {
+                let first = title.meta?.year.map(String.init)
+                Fact(label: "Status", value: st == "Continuing" ? "Still airing" + (first.map { " · since \($0)" } ?? "") : st)
+            } else if let d = formatAirDate(title.meta?.released) {
+                Fact(label: "Released", value: d)
+            }
+            if let c = title.meta?.country { Fact(label: "Country", value: c) }
+            if let a = title.meta?.awards { Fact(label: "Awards", value: a) }
             Fact(label: "Video", value: video)
             if let a = audio, it.audioTracks.count == 1 && it.subTracks.isEmpty {
                 Fact(label: "Audio", value: "\(a.language) \(a.channels >= 6 ? (a.channels >= 8 ? "7.1" : "5.1") : "stereo")")
@@ -1042,6 +1095,15 @@ struct EpisodeRow: View {
                     Spacer(minLength: 8)
                     Text(item.inProgress ? "\(formatDuration(item.probe.duration - item.resume)) left" : formatDuration(item.probe.duration))
                         .font(.system(size: 13).monospacedDigit()).foregroundStyle(Color.dim)
+                    CastButton(item: item).opacity(hover || focused ? 1 : 0.35)
+                }
+                let aired = formatAirDate(meta?.aired)
+                if aired != nil || meta?.rating != nil {
+                    HStack(spacing: 10) {
+                        if let aired { Text(aired) }
+                        if let r = meta?.rating, r > 0 { Text("★ \(String(format: "%.1f", r))") }
+                    }
+                    .font(.system(size: 12).monospacedDigit()).foregroundStyle(Color.dim)
                 }
                 if let o = meta?.overview {
                     Text(o).font(.system(size: 13)).foregroundStyle(.white.opacity(0.7)).lineLimit(3)

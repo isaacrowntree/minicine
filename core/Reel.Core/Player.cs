@@ -88,7 +88,8 @@ public sealed class Player
     string? finishedId;
     bool seekToStart, launching;
     DateTime ignoreTrackEventsUntil = DateTime.MinValue;
-    int? aid, sid;
+    public int? Aid { get; private set; }
+    public int? Sid { get; private set; }
     int? pid;
 
     public Item? Current { get; private set; }
@@ -122,8 +123,10 @@ public sealed class Player
             if (!Paths.IsWindows) try { File.Delete(Paths.IpcServer); } catch { }
             seekToStart = fromStart;
             var psi = new ProcessStartInfo(exe) { UseShellExecute = false };
-            foreach (var a in new[] { "--fs", "--force-window=immediate", "--keep-open=yes", $"--input-ipc-server={Paths.IpcServer}",
-                                      "--save-position-on-quit=yes", $"--watch-later-directory={Paths.WatchLater}", item.Path })
+            // REEL_PLAYER_ARGS (integration tests): replaces full screen with these flags, e.g. --vo=null --ao=null.
+            var look = Environment.GetEnvironmentVariable("REEL_PLAYER_ARGS") is { Length: > 0 } t ? t.Split(' ', StringSplitOptions.RemoveEmptyEntries) : ["--fs", "--force-window=immediate"];
+            foreach (var a in look.Concat(new[] { "--keep-open=yes", $"--input-ipc-server={Paths.IpcServer}",
+                                      "--save-position-on-quit=yes", $"--watch-later-directory={Paths.WatchLater}", item.Path }))
                 psi.ArgumentList.Add(a);
             Process.Start(psi);
             for (var i = 0; i < 60 && ipc is null; i++) { await Task.Delay(250); Attach(launched: true); }
@@ -192,9 +195,9 @@ public sealed class Player
                 case "eof-reached": if (d.ValueKind == JsonValueKind.True) Finished(); break;
                 case "aid" or "sid":
                     int? v = d.ValueKind == JsonValueKind.Number ? d.GetInt32() : null;   // false / "no" = off
-                    if (name == "aid") aid = v; else sid = v;
+                    if (name == "aid") Aid = v; else Sid = v;
                     // A change made in the player after the file has settled becomes the rule for this track pattern.
-                    if (DateTime.UtcNow > ignoreTrackEventsUntil && Current is { } cur) lib.LearnTracks(cur, aid, sid);
+                    if (DateTime.UtcNow > ignoreTrackEventsUntil && Current is { } cur) lib.LearnTracks(cur, Aid, Sid);
                     break;
             }
             lib.Touch();

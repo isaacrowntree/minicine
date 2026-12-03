@@ -179,7 +179,7 @@ enum Demo {
         while (c.searching || c.devices.isEmpty) && Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
         print("found TVs:", c.devices.map { "\($0.name) <\($0.location)>" })
         guard let tv = c.devices.first, let t = lib.findTitle(query) else {
-            print("no TV or no title"); UserDefaults.standard.set(saved, forKey: Casting.addressesKey); exit(1)
+            print("no TV or no title"); Casting.defaults.set(saved, forKey: Casting.addressesKey); exit(1)
         }
         let item = t.type == .show ? t.episodes[0] : t.item
         let r = lib.trackChoice(item).resolved(for: item)
@@ -226,7 +226,7 @@ enum Demo {
         check(["STOPPED", "NO_MEDIA_PRESENT"].contains(finalState), "TV stopped (\(finalState))")
         print(failures.isEmpty ? "PASS" : "FAIL: \(failures.joined(separator: "; "))")
         print("go2tv said:", Casting.lastError(Paths.data.appending(path: "cast/go2tv.log")) ?? "-")
-        UserDefaults.standard.set(saved, forKey: Casting.addressesKey)
+        Casting.defaults.set(saved, forKey: Casting.addressesKey)
         exit(0)
     }
 }

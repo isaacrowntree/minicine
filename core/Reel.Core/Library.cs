@@ -9,6 +9,7 @@ public sealed class Settings
     public List<string> Roots { get; set; } = [];
     public bool AutoplayNext { get; set; } = true;
     public string? PlayerPath { get; set; }      // override: any mpv-compatible player (mpv, mpv.net)
+    public List<string> TvAddresses { get; set; } = [];   // TVs added by address, for Play on TV (networks/VPNs that block discovery)
 }
 
 /// Scans folders, probes files, groups shows, fetches artwork, keeps watched/track state. Mirrors macos/Sources/Reel/Library.swift.
@@ -44,6 +45,7 @@ public sealed class Library
     public bool Loaded { get; private set; }
     public string? Toast { get; private set; }
     public Player Player { get; }
+    public Casting Casting { get; }
 
     /// Raised (on the UI thread, if there was one when the library was created) whenever anything visible changes.
     public event Action? Changed;
@@ -59,6 +61,7 @@ public sealed class Library
         cache = Load<CacheFile>(Paths.Cache) ?? new();
         state = Load<StateFile>(Paths.State) ?? new();
         Player = new Player(this);
+        Casting = new Casting(this);
     }
 
     public async Task StartAsync()
