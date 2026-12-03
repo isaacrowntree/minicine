@@ -95,6 +95,10 @@ struct ContentView: View {
                 .animation(Motion.gentle, value: heroTitle?.id)
             }
             .clipped()
+            // Nothing to show yet (no folders, or nothing in them): a film's backdrop behind the empty screen.
+            if lib.loaded && lib.titles.isEmpty && query.isEmpty {
+                BackdropView().transition(.opacity)
+            }
             ScrollViewReader { proxy in
                 MaybeScroll(axis: .vertical, onOffset: { scrollY = $0 }) {
                     VStack(alignment: .leading, spacing: 0) {

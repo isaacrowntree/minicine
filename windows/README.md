@@ -10,6 +10,8 @@ A poster-wall browser for the videos in your folders (Downloads by default). It 
   - mpv.net: `winget install mpv.net` (Reel uses it in preference to plain mpv when both are installed)
 - **FFmpeg**, for `ffprobe`, which reads each file's length, resolution and tracks: `winget install Gyan.FFmpeg`
 
+- **go2tv** (optional, for Play on TV): see [Play on TV](#play-on-tv).
+
 Restart Reel after installing either one. It looks for the tools on `PATH`, in winget's `%LOCALAPPDATA%\Microsoft\WinGet\Links`, in scoop and chocolatey shims, in `Program Files\mpv` and `Program Files\mpv.net`, and next to `Reel.exe`. Reel only checks once per launch, which is why it needs the restart. To use another mpv-compatible player, pick its `.exe` in Settings → Player.
 
 ## Install
@@ -46,11 +48,19 @@ Right-click a card to play, play from the start, mark it as watched or unwatched
 
 You can change the audio and subtitle tracks in the details panel. Reel remembers your choice for every file with the same track layout, and for that show. A change you make in mpv while a file plays is remembered the same way.
 
+## Play on TV
+
+Right-click a card or an episode → **Play on TV** lists the TVs (DLNA / UPnP media renderers) on your network. Pick one and the video plays there, with the subtitles Reel would choose (when the subtitles go to the TV, you pick a non-default audio track with the TV remote; the bar says which). A bar at the bottom shows what the TV is doing, with back 10 s, pause, forward 30 s and Stop. Reel resumes where you left off, marks the video watched near the end, and keeps the PC awake while the TV plays from it. The first time, the TV may ask whether to allow this computer: choose Allow.
+
+It uses [go2tv](https://github.com/alexballas/go2tv), a free app. Download the Windows build from https://github.com/alexballas/go2tv/releases/latest, unzip it, and put `go2tv.exe` in `%LOCALAPPDATA%\Programs\go2tv` (Reel finds it there straight away), or in `Program Files\go2tv`, next to `Reel.exe`, or in a folder on `PATH` (then restart Reel).
+
+If a TV isn't found (some VPNs, such as Cloudflare WARP, block discovery), add its IP address in Settings → TVs. go2tv's output for the last cast is in `%LOCALAPPDATA%\Reel\cast\go2tv.log`.
+
 ## Where data lives
 
 `%LOCALAPPDATA%\Reel\` holds:
 
-- `settings.json`: folders, autoplay and player path
+- `settings.json`: folders, autoplay, player path and TV addresses
 - `state.json`: watched and played state, and track rules
 - `library-cache.json`: ffprobe results and Cinemeta metadata
 - `thumbs\` and `art\`: video frames, backdrops, logos and episode stills
@@ -97,7 +107,8 @@ In Visual Studio, open `windows\Reel.Windows\Reel.Windows.csproj` (it references
 - `App.xaml(.cs)`: startup, the theme, and error logging to `error.log`.
 - `Theme.xaml`: the palette and dark templates for buttons, text boxes, combo boxes, scroll bars, sliders, menus and tooltips.
 - `MainWindow.xaml(.cs)`: the top bar, Home (hero and rows), the grids, search, keyboard navigation, the details and confirm overlays, the toast and Now Playing.
-- `Views/`: `CardView`, `StripRow` (a horizontal row), `HeroView`, `DetailView` (with `EpisodeRow`), `NowPlayingBar`, `TrackCombo` and `SmoothScrollViewer`.
+- `Views/`: `CardView`, `StripRow` (a horizontal row), `HeroView`, `DetailView` (with `EpisodeRow`), `NowPlayingBar`, `CastingBar` (Play on TV), `TrackCombo` and `SmoothScrollViewer`.
+- `Menus.cs`: the right-click menus, including Play on TV.
 - `Images.cs`: decodes images off the UI thread, frozen and cached, picking the backdrop, video frame, still or logo for each place.
 - `Native.cs`: the dark title bar and Mica (DWM), and bringing the window forward when the player closes.
-- `SettingsWindow.cs`: folders, autoplay, remembered track patterns, and the player path.
+- `SettingsWindow.cs`: folders, TVs, autoplay, remembered track patterns, and the player path.

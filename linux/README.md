@@ -12,6 +12,7 @@ pages pushed on an `AdwNavigationView`, `AdwAlertDialog` for Move to Trash, `Adw
 - `mpv` (playback and thumbnails), `ffmpeg` (provides `ffprobe`; thumbnail fallback)
 - the SVG pixbuf loader for icons (`librsvg2-common`; present on any desktop install)
 - `gio` (Move to Trash, part of GLib) and a file manager implementing `org.freedesktop.FileManager1` for Show in Files
+- optional, for Play on TV: [go2tv](#play-on-tv) and `script` (util-linux, present everywhere)
 
 | Distro | Install |
 |---|---|
@@ -20,6 +21,25 @@ pages pushed on an `AdwNavigationView`, `AdwAlertDialog` for Move to Trash, `Adw
 | Arch | `sudo pacman -S gtk4 libadwaita librsvg mpv ffmpeg` |
 
 The published build is self-contained (.NET runtime included). Without `--self-contained` you also need the .NET 10 runtime.
+
+## Play on TV
+
+Right-click a card or an episode (or the "…" button on a title's page) → **Play on TV** lists the TVs (DLNA / UPnP
+media renderers) on your network. Pick one and the video plays there, with the subtitles Reel would choose (when the subtitles go to the TV, you pick a non-default audio track with the TV remote; the bar says which).
+A bar at the bottom shows what the TV is doing, with back 10 s, pause, forward 30 s and Stop. Reel resumes where you
+left off, marks the video watched near the end, and holds a sleep inhibitor (`systemd-inhibit`) while the TV plays
+from this computer. The first time, the TV may ask whether to allow this computer: choose Allow.
+
+It uses [go2tv](https://github.com/alexballas/go2tv), a free app. Download the Linux build for your CPU (amd64 or arm64) from
+https://github.com/alexballas/go2tv/releases/latest, extract it, and install the `go2tv` binary:
+
+```sh
+install -Dm755 path/to/extracted/go2tv ~/.local/bin/go2tv
+```
+
+Reel finds it in `~/.local/bin` or `/opt/go2tv` straight away, or anywhere on `PATH` after a restart. If a TV isn't
+found (some VPNs, such as Cloudflare WARP, block discovery), add its IP address in Preferences → TVs. go2tv's output for
+the last cast is in `~/.local/share/reel/cast/go2tv.log`.
 
 ## Build
 
@@ -61,7 +81,7 @@ For development: `dotnet run --project linux/Reel.Linux`.
 
 `$XDG_DATA_HOME/reel` (default `~/.local/share/reel`; `REEL_DATA` overrides it):
 
-- `settings.json`: library folders (default: your XDG Downloads folder), autoplay, player path
+- `settings.json`: library folders (default: your XDG Downloads folder), autoplay, player path, TV addresses
 - `state.json`: played / watched, remembered audio/subtitle rules (per track pattern and per show)
 - `library-cache.json`: ffprobe results and Cinemeta metadata; `art/` (backdrops, logos, episode stills), `thumbs/` (frames)
 - `watch_later/`: mpv resume points
@@ -73,7 +93,7 @@ For development: `dotnet run --project linux/Reel.Linux`.
 
 `Reel.Linux/`: `Program.cs` (app, CSS, app actions and accelerators), `MainWindow.cs` (header, tabs, browse pages,
 arrow-key navigation across rows, search, window actions, Move to Trash), `Card.cs`, `Hero.cs`, `DetailPage.cs`
-(tracks, facts, episodes), `NowPlaying.cs`, `Menus.cs`, `Preferences.cs`, `Shortcuts.cs`, `Images.cs` (async decode,
+(tracks, facts, episodes), `NowPlaying.cs`, `CastingBar.cs` (Play on TV), `Menus.cs`, `Preferences.cs`, `Shortcuts.cs`, `Images.cs` (async decode,
 scaled `GdkTexture` cache), `style.css` (embedded). The `Library` is created on the GTK main thread under GLib's
 `SynchronizationContext` (`RunWithSynchronizationContext`), so `Library.Changed` and awaits land on the UI thread.
 Pages update cards in place when only their state changes and rebuild only when the set of titles changes.

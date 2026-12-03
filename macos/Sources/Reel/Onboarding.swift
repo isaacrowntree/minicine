@@ -14,6 +14,7 @@ struct OnboardingView: View {
     var body: some View {
         ZStack {
             Color.bg
+            BackdropView()
             Ellipse().fill(Color.accent.opacity(0.16)).frame(width: 900, height: 500).blur(radius: 140).offset(y: -160)
             Ellipse().fill(Color(red: 0.7, green: 0.15, blue: 0.16).opacity(0.22)).frame(width: 700, height: 420).blur(radius: 140).offset(x: -260, y: 160)
             VStack(spacing: 26) {

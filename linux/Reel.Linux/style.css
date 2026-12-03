@@ -171,6 +171,7 @@ button.track-item { padding: 6px 10px; font-weight: 400; }
 .np-art { border-radius: 5px; background-color: @reel_panel; }
 .np-label { font-size: 10px; font-weight: 700; letter-spacing: 1px; color: @reel_accent; }
 .np-title { font-size: 14px; font-weight: 600; }
+.cast-icon { color: @reel_accent; }
 .np-time { font-size: 12px; color: @reel_dim; font-feature-settings: "tnum"; }
 scale.np-scale { padding: 4px 0; margin: 0; }
 scale.np-scale trough { min-height: 3px; }

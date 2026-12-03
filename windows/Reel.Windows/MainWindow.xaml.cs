@@ -32,6 +32,7 @@ public partial class MainWindow : Window
     HeroView? hero;
     DetailView? detail;
     readonly NowPlayingBar nowPlaying;
+    readonly CastingBar casting;
     string? lastFocusKey;
     string? shownToast;
     Action? closeConfirm;
@@ -46,6 +47,8 @@ public partial class MainWindow : Window
         Lib = new Library();      // on the UI thread: Library.Changed is raised here
         nowPlaying = new NowPlayingBar(Lib);
         NowPlayingHost.Content = nowPlaying;
+        casting = new CastingBar(Lib);
+        CastingHost.Content = casting;
 
         try { Icon = BitmapFrame.Create(new Uri("pack://application:,,,/Assets/Reel.ico", UriKind.Absolute)); } catch (Exception e) { App.Log(e); }
         var wa = SystemParameters.WorkArea;
@@ -70,6 +73,7 @@ public partial class MainWindow : Window
 
         Lib.Changed += Refresh;
         Lib.PlayerClosed += () => Chrome.BringToFront(this);
+        Closing += (_, _) => Lib.Casting.StopForQuit();      // stop the TV before go2tv is cut off mid-stream
         SourceInitialized += (_, _) =>
         {
             Chrome.Apply(this);
@@ -79,6 +83,7 @@ public partial class MainWindow : Window
         {
             Images.SetDpi(VisualTreeHelper.GetDpi(this).DpiScaleX);
             Relayout();
+            Lib.Casting.Search();      // so Play on TV already lists the TVs when it is first opened
             try { await Lib.StartAsync(); }
             catch (Exception e) { App.Log(e); ShowError("Couldn’t scan your folders. Details are in error.log."); }
             if (FocusManager.GetFocusedElement(this) is null) FocusFirstCard();
@@ -192,6 +197,9 @@ public partial class MainWindow : Window
         var playing = Lib.Player.IsActive && detail is null;
         NowPlayingHost.Visibility = playing ? Visibility.Visible : Visibility.Collapsed;
         if (Lib.Player.IsActive) nowPlaying.Refresh();
+
+        // Play on TV
+        CastingHost.Visibility = casting.Refresh() ? Visibility.Visible : Visibility.Collapsed;
     }
 
     void BuildRows(List<(string? Header, string Section, List<Title> Titles, bool Strip)> rows)
@@ -286,7 +294,7 @@ public partial class MainWindow : Window
         Rect bounds;
         try { bounds = fe.TransformToAncestor(Page).TransformBounds(new Rect(fe.RenderSize)); } catch (InvalidOperationException) { return; }
         var topRoom = fe is StripRow ? 70 : 110;                                // top bar (+ a grid header)
-        var bottomRoom = 30 + (NowPlayingHost.Visibility == Visibility.Visible ? 110 : 0);
+        var bottomRoom = 30 + (NowPlayingHost.Visibility == Visibility.Visible ? 110 : 0) + (CastingHost.Visibility == Visibility.Visible ? 110 : 0);
         var off = Scroller.VerticalOffset;
         var view = Scroller.ViewportHeight;
         if (bounds.Top - topRoom < off) Scroller.AnimateVertical(bounds.Top - topRoom);
@@ -350,8 +358,9 @@ public partial class MainWindow : Window
         });
     }
 
-    void OpenSettings()
+    public void OpenSettings()
     {
+        if (OwnedWindows.OfType<SettingsWindow>().FirstOrDefault() is { } open) { open.Activate(); return; }
         var w = new SettingsWindow(Lib) { Owner = this };
         w.ShowDialog();
         Refresh();

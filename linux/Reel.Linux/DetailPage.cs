@@ -9,7 +9,8 @@ sealed class DetailPage
     readonly MainWindow mw;
     readonly Gtk.ScrolledWindow scroll;
     readonly Gtk.Box content;
-    string sig = "";
+    string sig = "", castSig = "";
+    Gtk.MenuButton? more;
     Gtk.Widget? playButton;
     readonly List<Gtk.Widget> episodeRows = [];
 
@@ -48,6 +49,12 @@ sealed class DetailPage
         else playButton?.GrabFocus();
     }
 
+    static string CastSignature(Library lib)
+    {
+        var c = lib.Casting;
+        return $"{c.Searching}|{c.Current?.Tv.Name}|{string.Join(";", c.Devices.Select(d => d.Id))}";
+    }
+
     static string Signature(Library lib, Title t, int w, int h)
     {
         var c = lib.TrackChoiceFor(t.Item);
@@ -62,6 +69,9 @@ sealed class DetailPage
         if (t is null) { mw.CloseDetail(this); return; }
         var (w, h) = mw.Size;
         var s = Signature(Lib, t, w, h);
+        // The "…" menu holds Play on TV: keep its TV list current (not while it is open).
+        var cs = CastSignature(Lib);
+        if (cs != castSig && more is { } m && !m.GetActive()) { castSig = cs; m.SetMenuModel(Menus.ForTitle(Lib, t, false)); }
         if (s == sig) return;
         var first = sig.Length == 0;
         sig = s;
@@ -149,11 +159,12 @@ sealed class DetailPage
         playButton = play;
         buttons.Append(play);
         if (it.InProgress) buttons.Append(Ui.Pill("From the start", "edit-undo-symbolic", false, () => Lib.Play(it, true)));
-        var more = Gtk.MenuButton.New();
+        more = Gtk.MenuButton.New();
         more.SetIconName("view-more-horizontal-symbolic");
         more.AddCssClass("round-more");
         more.SetTooltipText("More");
-        more.SetMenuModel(Menus.ForTitle(t, false));
+        more.SetMenuModel(Menus.ForTitle(Lib, t, false));
+        castSig = CastSignature(Lib);
         more.SetValign(Gtk.Align.Center);
         buttons.Append(more);
         col.Append(buttons);
@@ -355,14 +366,14 @@ sealed class DetailPage
         row.AddController(click);
         var rclick = Gtk.GestureClick.New();
         rclick.SetButton(3);
-        rclick.OnPressed += (_, a) => { row.GrabFocus(); Menus.Popup(row, Menus.ForEpisode(Current(e)), a.X, a.Y); };
+        rclick.OnPressed += (_, a) => { row.GrabFocus(); Menus.Popup(row, Menus.ForEpisode(Lib, Current(e)), a.X, a.Y); };
         row.AddController(rclick);
         var keys = Gtk.EventControllerKey.New();
         keys.OnKeyPressed += (_, a) =>
         {
             if (a.Keyval is Keys.Return or Keys.KpEnter or Keys.Space) { Lib.Play(e); return true; }
             if (a.Keyval == Keys.Menu || (a.Keyval == Keys.F10 && a.State.HasFlag(Gdk.ModifierType.ShiftMask)))
-            { Menus.Popup(row, Menus.ForEpisode(Current(e)), 120, 60); return true; }
+            { Menus.Popup(row, Menus.ForEpisode(Lib, Current(e)), 120, 60); return true; }
             return false;
         };
         row.AddController(keys);

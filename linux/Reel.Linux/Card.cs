@@ -82,7 +82,7 @@ sealed class Card
         Root.AddController(click);
         var rclick = Gtk.GestureClick.New();
         rclick.SetButton(3);
-        rclick.OnPressed += (g, a) => { Root.GrabFocus(); Menus.Popup(Root, Menus.ForTitle(Current, true), a.X, a.Y); };
+        rclick.OnPressed += (g, a) => { Root.GrabFocus(); Menus.Popup(Root, Menus.ForTitle(mw.Lib, Current, true), a.X, a.Y); };
         Root.AddController(rclick);
         var motion = Gtk.EventControllerMotion.New();
         motion.OnEnter += (_, _) => { hover = true; UpdateTexts(); };
@@ -113,7 +113,7 @@ sealed class Card
             case Keys.Down: return mw.Move(this, 1, 0);
             case Keys.Menu:
             case Keys.F10 when state.HasFlag(Gdk.ModifierType.ShiftMask):
-                Menus.Popup(Root, Menus.ForTitle(Current, true), Root.GetWidth() / 2.0, Root.GetWidth() * 9 / 32.0);
+                Menus.Popup(Root, Menus.ForTitle(mw.Lib, Current, true), Root.GetWidth() / 2.0, Root.GetWidth() * 9 / 32.0);
                 return true;
         }
         return false;

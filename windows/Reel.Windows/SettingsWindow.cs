@@ -7,7 +7,7 @@ using Reel;
 
 namespace ReelWin;
 
-/// Settings: watched folders, autoplay, remembered track patterns, and which player to use.
+/// Settings: watched folders, TVs for Play on TV, autoplay, remembered track patterns, and which player to use.
 sealed class SettingsWindow : Window
 {
     readonly Library lib;
@@ -17,6 +17,11 @@ sealed class SettingsWindow : Window
     readonly Button forget;
     readonly TextBlock detected = Ui.Text("", 12, color: Ui.Dim, wrap: true);
     readonly TextBox playerPath = new() { MinWidth = 300 };
+    readonly StackPanel tvList = new();
+    readonly TextBox tvEntry = new() { MinWidth = 300 };
+    readonly Button tvAdd;
+    readonly TextBlock tvFooter = Ui.Text("", 12, color: Ui.Dim, wrap: true);
+    string tvShown = "";
 
     public SettingsWindow(Library lib)
     {
@@ -46,6 +51,34 @@ sealed class SettingsWindow : Window
         remove.Margin = new Thickness(8, 0, 0, 0);
         folderButtons.Children.Add(remove);
         root.Children.Add(folderButtons);
+
+        // TVs (Play on TV): the ones found, the addresses added by hand, and a field to add one.
+        root.Children.Add(Header("TVs"));
+        root.Children.Add(tvList);
+        var tvRow = new DockPanel { Margin = new Thickness(0, 10, 0, 0) };
+        var again = Ui.Button("Look Again", null, () => lib.Casting.Search(force: true));
+        again.Margin = new Thickness(8, 0, 0, 0);
+        tvAdd = Ui.Button("Add", null, AddTv);
+        tvAdd.Margin = new Thickness(8, 0, 0, 0);
+        DockPanel.SetDock(again, Dock.Right);
+        DockPanel.SetDock(tvAdd, Dock.Right);
+        tvRow.Children.Add(again);
+        tvRow.Children.Add(tvAdd);
+        tvEntry.KeyDown += (_, e) => { if (e.Key == Key.Enter) { AddTv(); e.Handled = true; } };
+        tvEntry.TextChanged += (_, _) => tvAdd.IsEnabled = tvEntry.Text.Trim().Length > 0;
+        System.Windows.Automation.AutomationProperties.SetName(tvEntry, "TV address");
+        var entryBox = new Grid();
+        entryBox.Children.Add(tvEntry);
+        var hint = Ui.Text("TV address, e.g. 192.168.1.20", 13, color: Ui.Dim);
+        hint.IsHitTestVisible = false;
+        hint.VerticalAlignment = VerticalAlignment.Center;
+        hint.Margin = new Thickness(9, 0, 0, 0);
+        entryBox.Children.Add(hint);
+        tvEntry.TextChanged += (_, _) => hint.Visibility = tvEntry.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        tvRow.Children.Add(entryBox);
+        root.Children.Add(tvRow);
+        tvFooter.Margin = new Thickness(0, 8, 0, 0);
+        root.Children.Add(tvFooter);
 
         root.Children.Add(Header("Playback"));
         var autoplay = new CheckBox { Content = "Play the next episode automatically", IsChecked = lib.Settings.AutoplayNext };
@@ -94,9 +127,16 @@ sealed class SettingsWindow : Window
         about.Inlines.Add(Link("Report a problem", "https://github.com/isaacrowntree/reel/issues"));
         root.Children.Add(about);
 
-        Content = root;
+        // Tall content scrolls rather than running off a small screen.
+        Content = new ScrollViewer { Content = root, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        MaxHeight = SystemParameters.WorkArea.Height - 40;
         FillFolders();
         UpdateButtons();
+        FillTvs();
+        tvAdd.IsEnabled = false;
+        lib.Changed += FillTvs;
+        Closed += (_, _) => lib.Changed -= FillTvs;
+        lib.Casting.Search();
     }
 
     static System.Windows.Documents.Hyperlink Link(string text, string url)
@@ -173,5 +213,58 @@ sealed class SettingsWindow : Window
         lib.SaveSettings();
         playerPath.Text = value ?? "";
         UpdateButtons();
+    }
+
+    /// Rebuilt on Library.Changed, but only when what it shows changed (it fires every second or two while playing).
+    void FillTvs()
+    {
+        var c = lib.Casting;
+        tvFooter.Text = Casting.Go2tv is null
+            ? "Play on TV uses go2tv, a free app: download it from https://github.com/alexballas/go2tv/releases/latest and put go2tv.exe in %LOCALAPPDATA%\\Programs\\go2tv."
+            : "Play on TV sends videos with go2tv over DLNA. If a TV isn’t found (some VPNs block it), add its address.";
+        var sig = $"{c.Searching}|{string.Join(";", c.Devices.Select(d => d.Name + "@" + d.Location))}|{string.Join(";", c.Addresses)}";
+        if (sig == tvShown) return;
+        tvShown = sig;
+        tvList.Children.Clear();
+        if (c.Devices.Count == 0)
+            tvList.Children.Add(Ui.Text(c.Searching ? "Looking for TVs…" : "No TVs found yet.", 13, color: Ui.Dim));
+        foreach (var tv in c.Devices)
+        {
+            var row = new DockPanel { Margin = new Thickness(0, 3, 0, 3) };
+            var host = Ui.Text(Uri.TryCreate(tv.Location, UriKind.Absolute, out var u) ? u.Host : "", 13, color: Ui.Dim);
+            DockPanel.SetDock(host, Dock.Right);
+            row.Children.Add(host);
+            row.Children.Add(Labelled("\uE7F4", tv.Name, Ui.White));
+            tvList.Children.Add(row);
+        }
+        foreach (var a in c.Addresses)
+        {
+            var row = new DockPanel { Margin = new Thickness(0, 3, 0, 3) };
+            var rm = Ui.Button(Ui.Icon(Ui.GClose, 10, Ui.Dim), "CircleButton", () => c.RemoveAddress(a), "Forget this address");
+            rm.Width = rm.Height = 24;
+            System.Windows.Automation.AutomationProperties.SetName(rm, $"Forget {a}");
+            DockPanel.SetDock(rm, Dock.Right);
+            row.Children.Add(rm);
+            row.Children.Add(Labelled("\uE968", a, Ui.Dim));      // network
+            tvList.Children.Add(row);
+        }
+    }
+
+    static StackPanel Labelled(string glyph, string text, System.Windows.Media.Brush color)
+    {
+        var p = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        p.Children.Add(Ui.Icon(glyph, 14, Ui.Accent));
+        var t = Ui.Text(text, 13, color: color);
+        t.Margin = new Thickness(10, 0, 0, 0);
+        p.Children.Add(t);
+        return p;
+    }
+
+    void AddTv()
+    {
+        var a = tvEntry.Text.Trim();
+        if (a.Length == 0 || lib.Casting.Addresses.Contains(a)) return;
+        lib.Casting.AddAddress(a);
+        tvEntry.Text = "";
     }
 }

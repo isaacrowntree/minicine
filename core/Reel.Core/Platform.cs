@@ -63,7 +63,7 @@ public static class Tools
             }
             else dirs.AddRange(["/usr/bin", "/usr/local/bin", "/opt/homebrew/bin", "/snap/bin", AppContext.BaseDirectory]);
             hit = dirs.Where(d => d.Length > 0).Select(d => Path.Combine(d, exe)).FirstOrDefault(File.Exists);
-            found[name] = hit;
+            if (hit is not null) found[name] = hit;   // a tool installed while Reel runs is found next time
             return hit;
         }
     }

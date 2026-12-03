@@ -58,7 +58,11 @@ app.OnActivate += (_, _) =>
     AppAction("shortcuts", () => Shortcuts.Show(main.Win), "<Control>question");
     app.SetAccelsForAction("win.search", ["<Control>f"]);
 
+    // Quitting: stop the TV before go2tv (Reel's child) is cut off mid-stream.
+    app.OnShutdown += (_, _) => lib.Casting.StopForQuit();
+
     main.Win.Present();
+    lib.Casting.Search();   // so Play on TV already lists the TVs when it is first opened
     _ = lib.StartAsync();
 };
 

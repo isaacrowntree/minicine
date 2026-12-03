@@ -39,6 +39,7 @@ enum DetailRenderer {
         guard let i = args.firstIndex(of: "--render-home"), i + 1 < args.count else { return }
         NSApplication.shared.setActivationPolicy(.prohibited)
         let lib = Library()
+        Backdrop.shared.refresh()   // shown when the library is empty
         // REEL_RENDER_LOADING=1: the screen as it looks before the first scan finishes.
         if ProcessInfo.processInfo.environment["REEL_RENDER_LOADING"] == nil {
             let deadline = Date().addingTimeInterval(90)

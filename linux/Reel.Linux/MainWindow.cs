@@ -15,6 +15,7 @@ sealed class MainWindow
     readonly Gtk.Spinner spinner;
     readonly Adw.ToastOverlay toasts;
     readonly NowPlaying np;
+    readonly CastingBar cast;
     readonly Dictionary<string, BrowsePage> pages = [];
     readonly Dictionary<string, Gtk.ToggleButton> tabButtons = [];
     DetailPage? detail;
@@ -132,9 +133,11 @@ sealed class MainWindow
         toasts.SetVexpand(true);
 
         np = new NowPlaying(this);
+        cast = new CastingBar(this);
         var layout = Ui.V();
         layout.Append(toasts);
         layout.Append(np.Root);
+        layout.Append(cast.Root);
         Win.SetContent(layout);
 
         stack.OnNotify += (_, a) =>
@@ -299,6 +302,7 @@ sealed class MainWindow
             }
         }
         np.Refresh();
+        cast.Refresh();
         Render(Visible);
         detail?.Refresh();
         if (Lib.Loaded && !firstFocusDone && !opt.NoFocus && detail is null && Visible.Rows.Count > 0)
@@ -499,10 +503,37 @@ sealed class MainWindow
         Act("ep-play-start", id => { if (I(id) is { } i) Lib.Play(i, true); });
         Act("ep-watched", id => { if (I(id) is { } i) Lib.SetWatched([i], !i.Watched); });
         Act("ep-reveal", id => { if (I(id) is { } i) Lib.Reveal(i); });
+        Act("cast", arg =>
+        {
+            var parts = arg.Split('\u001f');
+            if (parts.Length != 2 || I(parts[0]) is not { } i || Lib.Casting.Devices.FirstOrDefault(d => d.Id == parts[1]) is not { } tv) return;
+            if (Casting.Go2tv is null) { NeedGo2tv(); return; }
+            Lib.Casting.Cast(i, tv);
+        });
+        void Plain(string name, Action run)
+        {
+            var a = Gio.SimpleAction.New(name, null);
+            a.OnActivate += (_, _) => run();
+            Win.AddAction(a);
+        }
+        Plain("cast-stop", () => Lib.Casting.Stop());
+        Plain("cast-search", () => Lib.Casting.Search(force: true));
 
         var find = Gio.SimpleAction.New("search", null);
         find.OnActivate += (_, _) => FocusSearch();
         Win.AddAction(find);
+    }
+
+    void NeedGo2tv()
+    {
+        var dlg = Adw.AlertDialog.New("Play on TV needs go2tv",
+            "go2tv is a free app that sends videos to TVs over DLNA. Download the Linux release from " +
+            "https://github.com/alexballas/go2tv/releases/latest, unzip it and put the go2tv program in ~/.local/bin " +
+            "(or anywhere on your PATH, then restart Reel). Then try again.");
+        dlg.AddResponse("ok", "OK");
+        dlg.SetDefaultResponse("ok");
+        dlg.SetCloseResponse("ok");
+        dlg.Present(Win);
     }
 
     void ConfirmTrash(Title t)

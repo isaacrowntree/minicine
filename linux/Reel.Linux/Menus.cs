@@ -10,7 +10,7 @@ static class Menus
         return i;
     }
 
-    public static Gio.Menu ForTitle(Title t, bool withInfo)
+    public static Gio.Menu ForTitle(Library lib, Title t, bool withInfo)
     {
         var menu = Gio.Menu.New();
         var play = Gio.Menu.New();
@@ -22,6 +22,7 @@ static class Menus
         mark.AppendItem(Item(t.Type == TitleType.Show
             ? (t.AllWatched ? "Mark Show as Unwatched" : "Mark Show as Watched")
             : (t.Item.Watched ? "Mark as Unwatched" : "Mark as Watched"), "win.toggle-watched", t.Id));
+        mark.AppendSubmenu("Play on TV", PlayOnTV(lib, t.Item));
         mark.AppendItem(Item("Show in Files", "win.reveal", t.Id));
         menu.AppendSection(null, mark);
         var trash = Gio.Menu.New();
@@ -30,7 +31,7 @@ static class Menus
         return menu;
     }
 
-    public static Gio.Menu ForEpisode(Item e)
+    public static Gio.Menu ForEpisode(Library lib, Item e)
     {
         var menu = Gio.Menu.New();
         var play = Gio.Menu.New();
@@ -39,7 +40,27 @@ static class Menus
         menu.AppendSection(null, play);
         var more = Gio.Menu.New();
         more.AppendItem(Item(e.Watched ? "Mark as Unwatched" : "Mark as Watched", "win.ep-watched", e.Id));
+        more.AppendSubmenu("Play on TV", PlayOnTV(lib, e));
         more.AppendItem(Item("Show in Files", "win.ep-reveal", e.Id));
+        menu.AppendSection(null, more);
+        return menu;
+    }
+
+    /// "Play on TV ▸": the TVs found (picking one plays this item there), stop, search again, add one by address.
+    /// The TV is passed as "<item id>\u001f<TV location>" to win.cast.
+    public static Gio.Menu PlayOnTV(Library lib, Item item)
+    {
+        var c = lib.Casting;
+        c.Search();      // refresh the list if the last look was a while ago
+        var menu = Gio.Menu.New();
+        var tvs = Gio.Menu.New();
+        if (c.Devices.Count == 0) tvs.AppendItem(Gio.MenuItem.New(c.Searching ? "Looking for TVs…" : "No TVs found", null));
+        foreach (var tv in c.Devices) tvs.AppendItem(Item(tv.Name, "win.cast", item.Id + "\u001f" + tv.Id));
+        menu.AppendSection(null, tvs);
+        var more = Gio.Menu.New();
+        if (c.Current is { } s) more.Append($"Stop Playing on {s.Tv.Name}", "win.cast-stop");
+        more.Append("Look for TVs Again", "win.cast-search");
+        more.Append("Add a TV by Address…", "app.preferences");
         menu.AppendSection(null, more);
         return menu;
     }

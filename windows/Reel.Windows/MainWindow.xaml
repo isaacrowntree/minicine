@@ -59,16 +59,17 @@
             </DockPanel>
         </Grid>
 
-        <!-- Toast and Now Playing, bottom centre. -->
+        <ContentControl x:Name="DetailHost" Focusable="False" IsTabStop="False" />
+        <!-- Toast, Now Playing and Play on TV, bottom centre (over the details panel too, like the Mac). -->
         <StackPanel VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,24">
             <Border x:Name="ToastBox" Background="#242428" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="9"
                     Padding="18,10" Margin="0,0,0,12" HorizontalAlignment="Center" Opacity="0" IsHitTestVisible="False">
                 <TextBlock x:Name="ToastText" FontSize="14" FontWeight="Medium" />
             </Border>
             <ContentControl x:Name="NowPlayingHost" Focusable="False" IsTabStop="False" Visibility="Collapsed" />
+            <ContentControl x:Name="CastingHost" Focusable="False" IsTabStop="False" Visibility="Collapsed" />
         </StackPanel>
 
-        <ContentControl x:Name="DetailHost" Focusable="False" IsTabStop="False" />
         <ContentControl x:Name="ConfirmHost" Focusable="False" IsTabStop="False" />
     </Grid>
 </Window>
