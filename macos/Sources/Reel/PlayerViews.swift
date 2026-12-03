@@ -230,8 +230,39 @@ struct PlayOnTVMenu: View {
                 Button(tv.name) { casting.cast(item, to: tv, lib: lib) }
             }
             Divider()
+            if let a = casting.active { Button("Stop Playing on \(a.tv)") { casting.stop() } }
             Button("Look for TVs Again") { casting.search(force: true) }
             SettingsLink { Text("Add a TV by Address…") }
+        }
+    }
+}
+
+extension Casting {
+    /// What the TV bar says the TV is doing.
+    func statusLine(now: Date = Date()) -> String {
+        func t(_ s: Double) -> String {
+            let s = Int(s)
+            return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
+        }
+        guard let c = current else { return "" }
+        switch c.phase {
+        case .preparing:
+            return "Getting subtitles ready…"
+        case .waiting:
+            let waited = askedAt.map { now.timeIntervalSince($0) } ?? 0
+            if status?.state == "TRANSITIONING" { return "The TV is loading the video…" }
+            return waited < 25
+                ? "Waiting for the TV… If it asks whether to allow this Mac, choose Allow."
+                : "Still waiting. Check the TV: allow this Mac if it asks, or it may not be able to play this file."
+        case .started:
+            guard let s = status else { return "Playing" }
+            let time = s.duration > 0 ? " · \(t(s.position)) of \(t(s.duration))" : ""
+            switch s.state {
+            case "PLAYING": return "Playing" + time
+            case "PAUSED_PLAYBACK": return "Paused" + time
+            case "TRANSITIONING": return "Loading…" + time
+            default: return "Stopped"
+            }
         }
     }
 }
@@ -246,9 +277,19 @@ struct CastingBar: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("ON \(a.tv.uppercased())").font(.system(size: 10, weight: .bold)).tracking(1).foregroundStyle(Color.accent)
                     Text(a.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                    TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                        Text(casting.statusLine(now: ctx.date)).font(.system(size: 12).monospacedDigit()).foregroundStyle(Color.dim)
+                            .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    }
                     if let n = a.note { Text(n).font(.system(size: 12)).foregroundStyle(Color.dim).lineLimit(2) }
                 }
                 .frame(maxWidth: 380, alignment: .leading)
+                if casting.started {
+                    RemoteButton(icon: "gobackward.10", help: "Back 10 seconds") { casting.skip(forward: false) }
+                    RemoteButton(icon: casting.status?.state == "PAUSED_PLAYBACK" ? "play.fill" : "pause.fill",
+                                 help: "Pause or play") { casting.togglePause() }
+                    RemoteButton(icon: "goforward.30", help: "Forward 30 seconds") { casting.skip(forward: true) }
+                }
                 RemoteButton(icon: "stop.fill", help: "Stop playing on the TV") { casting.stop() }
             }
             .padding(.horizontal, 16).padding(.vertical, 10)

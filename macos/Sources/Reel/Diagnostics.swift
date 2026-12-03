@@ -165,25 +165,65 @@ enum Demo {
         guard let i = args.firstIndex(of: "--cast-test"), i + 2 < args.count else { return }
         NSApplication.shared.setActivationPolicy(.prohibited)
         let query = args[i + 1], tvAddr = args[i + 2], secs = i + 3 < args.count ? Double(args[i + 3]) ?? 8 : 8
-        UserDefaults.standard.set([tvAddr], forKey: Casting.addressesKey)
         let lib = Shared.library
         let c = Casting.shared
+        let saved = c.addresses
+        c.addresses = [tvAddr]
         let deadline = Date().addingTimeInterval(60)
         while !lib.loaded && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
         c.search(force: true)
         let end = Date().addingTimeInterval(8)
         while (c.searching || c.devices.isEmpty) && Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
         print("found TVs:", c.devices.map { "\($0.name) <\($0.location)>" })
-        guard let tv = c.devices.first, let t = lib.findTitle(query) else { print("no TV or no title"); exit(1) }
+        guard let tv = c.devices.first, let t = lib.findTitle(query) else {
+            print("no TV or no title"); UserDefaults.standard.set(saved, forKey: Casting.addressesKey); exit(1)
+        }
         let item = t.type == .show ? t.episodes[0] : t.item
         let r = lib.trackChoice(item).resolved(for: item)
         print("casting \(item.url.lastPathComponent): audio=\(r.audio?.n ?? 0) sub=\(r.sub?.n ?? 0)")
+        print("TV control:", tv.control ?? "none")
+        func pump(_ t: Double) { RunLoop.main.run(until: Date().addingTimeInterval(t)) }
+        func tvState() -> TVStatus? {
+            guard let ctl = tv.control else { return nil }
+            var r: TVStatus?; var done = false
+            Task { r = await SSDP.status(ctl); done = true }
+            while !done { pump(0.05) }
+            return r
+        }
+        var failures: [String] = []
+        func check(_ ok: Bool, _ what: String) { print(ok ? "  ✓" : "  ✗", what); if !ok { failures.append(what) } }
+        let t0 = Date()
         c.cast(item, to: tv, lib: lib)
-        RunLoop.main.run(until: Date().addingTimeInterval(secs))
-        print("bar:", c.active.map { "\($0.title) on \($0.tv); note: \($0.note ?? "-")" } ?? "none")
+        var last = ""
+        while !c.started && c.active != nil && Date().timeIntervalSince(t0) < 90 {
+            pump(0.5)
+            let line = c.statusLine()
+            if line != last { print(String(format: "%5.1fs", Date().timeIntervalSince(t0)), line); last = line }
+        }
+        check(c.started, "TV reports PLAYING (after \(Int(Date().timeIntervalSince(t0)))s)")
+        if c.started {
+            pump(secs)
+            let a = tvState(); pump(4); let b = tvState()
+            print("  ", c.statusLine())
+            check((b?.position ?? 0) > (a?.position ?? 0), "position advances (\(a?.position ?? -1) → \(b?.position ?? -1))")
+            if item.resume > 30, item.resume < (b?.duration ?? 0) * 0.92 { check((b?.position ?? 0) >= item.resume - 5, "resumed near \(Int(item.resume))s") }
+            c.togglePause(); pump(4)
+            check(tvState()?.state == "PAUSED_PLAYBACK", "pause → \(tvState()?.state ?? "?")")
+            c.togglePause(); pump(4)
+            check(tvState()?.state == "PLAYING", "play again → \(tvState()?.state ?? "?")")
+            let before = tvState()?.position ?? 0
+            c.skip(forward: true); pump(6)
+            let after = tvState()?.position ?? 0
+            check(after - before >= 20, "forward 30s (\(before) → \(after))")
+        }
         c.stop()
-        RunLoop.main.run(until: Date().addingTimeInterval(3))
-        print("after stop, active:", c.active == nil ? "none" : "still on")
+        pump(5)
+        check(c.active == nil, "Reel's cast ended")
+        let finalState = tvState()?.state ?? "?"
+        check(["STOPPED", "NO_MEDIA_PRESENT"].contains(finalState), "TV stopped (\(finalState))")
+        print(failures.isEmpty ? "PASS" : "FAIL: \(failures.joined(separator: "; "))")
+        print("go2tv said:", Casting.lastError(Paths.data.appending(path: "cast/go2tv.log")) ?? "-")
+        UserDefaults.standard.set(saved, forKey: Casting.addressesKey)
         exit(0)
     }
 }

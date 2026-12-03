@@ -43,6 +43,7 @@ struct ReelApp: App {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationWillTerminate(_ notification: Notification) { MainActor.assumeIsolated { Casting.shared.stopForQuit() } }
 }
 
 struct SettingsView: View {
@@ -174,7 +175,8 @@ struct TVSettings: View {
                 }
             }
             HStack {
-                TextField("TV address, e.g. 192.168.1.20", text: $entry).onSubmit(add)
+                TextField("TV address", text: $entry, prompt: Text("TV address, e.g. 192.168.1.20"))
+                    .labelsHidden().textFieldStyle(.roundedBorder).onSubmit(add)
                 Button("Add", action: add).disabled(entry.trimmingCharacters(in: .whitespaces).isEmpty)
                 Button("Look Again") { casting.search(force: true) }
             }

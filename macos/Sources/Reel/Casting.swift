@@ -6,31 +6,65 @@ import Foundation
 struct TVDevice: Identifiable, Hashable, Sendable {
     let name: String
     let location: String      // device description URL, what go2tv's -t takes
+    var control: String? = nil  // its AVTransport control URL, for asking what it's doing
+    var udn: String? = nil      // unique device id (one TV can answer on several addresses)
     var id: String { location }
 }
 
+/// What the TV says it's doing (UPnP AVTransport).
+struct TVStatus: Equatable, Sendable {
+    var state: String         // PLAYING, PAUSED_PLAYBACK, TRANSITIONING, STOPPED, NO_MEDIA_PRESENT
+    var transportStatus: String // OK or ERROR_OCCURRED
+    var position: Double      // seconds
+    var duration: Double
+}
+
 /// "Play on TV" through go2tv (https://github.com/alexballas/go2tv), run like IINA: Reel finds the TVs, picks the
-/// tracks, and hands the file to go2tv, which serves it to the TV over DLNA.
+/// tracks, and hands the file to go2tv, which serves it to the TV over DLNA. Reel asks the TV itself (UPnP
+/// AVTransport) what it's doing, so the bar shows real progress, and a cast that never starts says why.
 @MainActor @Observable
 final class Casting {
     static let shared = Casting()
 
+    /// One cast, from the click until it ends.
+    struct Session {
+        let id: UUID
+        let item: Item
+        let tv: TVDevice
+        let title: String
+        var note: String?
+        var phase: Phase = .preparing
+        var transcoding = false   // -a: go2tv re-streams through ffmpeg (no byte seeking, so no resume)
+        enum Phase: Equatable { case preparing, waiting, started }
+    }
+
     private(set) var devices: [TVDevice] = []
     private(set) var searching = false
-    private(set) var active: (title: String, tv: String, note: String?)?
-    @ObservationIgnored private var session: PTYProcess?
+    private(set) var current: Session?
+    /// Nil until the TV answers.
+    private(set) var status: TVStatus?
+    /// When the TV was asked to play; drives "still waiting" advice.
+    private(set) var askedAt: Date?
+    @ObservationIgnored private var process: PTYProcess?
+    @ObservationIgnored private var watcher: Task<Void, Never>?
+    @ObservationIgnored private var awake: NSObjectProtocol?
     @ObservationIgnored private var lastSearch = Date.distantPast
 
+    /// Kept for the bar and the test: (title, TV name, note).
+    var active: (title: String, tv: String, note: String?)? { current.map { ($0.title, $0.tv.name, $0.note) } }
+    var started: Bool { current?.phase == .started }
+
     static let addressesKey = "tvAddresses"
-    var addresses: [String] {
-        get { UserDefaults.standard.stringArray(forKey: Casting.addressesKey) ?? [] }
-        set { UserDefaults.standard.set(newValue, forKey: Casting.addressesKey); search(force: true) }
+    /// Stored (not read from UserDefaults on each access) so views observing it update when one is added or removed.
+    var addresses: [String] = UserDefaults.standard.stringArray(forKey: Casting.addressesKey) ?? [] {
+        didSet { UserDefaults.standard.set(addresses, forKey: Casting.addressesKey); search(force: true) }
     }
 
     static var go2tv: String? {
         ["/Applications/Go2TV.app/Contents/MacOS/go2tv", "\(NSHomeDirectory())/Applications/Go2TV.app/Contents/MacOS/go2tv"]
             .first { FileManager.default.isExecutableFile(atPath: $0) } ?? Shell.tool("go2tv")
     }
+    static let log = Paths.data.appending(path: "cast/go2tv.log")
 
     // MARK: Finding TVs
 
@@ -43,11 +77,13 @@ final class Casting {
         Task.detached(priority: .utility) {
             var locations = Set(SSDP.search(unicast: manual.filter { !$0.hasPrefix("http") }))
             for m in manual where m.hasPrefix("http") { locations.insert(m) }
-            var found: [TVDevice] = []
-            for loc in locations {
-                if let d = await SSDP.describe(loc) { found.append(d) }
+            // A TV can answer on several interfaces with the same description; keep one per device.
+            var found: [String: TVDevice] = [:]
+            await withTaskGroup(of: TVDevice?.self) { g in
+                for loc in locations { g.addTask { await SSDP.describe(loc) } }
+                for await d in g { if let d, found[d.udn ?? d.location] == nil { found[d.udn ?? d.location] = d } }
             }
-            let sorted = found.sorted { $0.name < $1.name }
+            let sorted = found.values.sorted { $0.name < $1.name }
             await MainActor.run {
                 self.devices = sorted
                 self.searching = false
@@ -59,50 +95,156 @@ final class Casting {
 
     func cast(_ item: Item, to tv: TVDevice, lib: Library) {
         guard let exe = Casting.go2tv else { Casting.askForGo2TV(); return }
+        guard FileManager.default.fileExists(atPath: item.url.path) else { lib.showToast("That file is no longer there"); return }
+        let previous = process
         stop()
+        let id = UUID()
+        current = Session(id: id, item: item, tv: tv, title: item.kind == .episode ? "\(item.title) \(item.epLabel)" : item.title)
+        keepAwake(true)
         let r = lib.trackChoice(item).resolved(for: item)
         let defaultAudio = item.audioTracks.first(where: \.isDefault) ?? item.audioTracks.first
         Task {
+            // go2tv serves on a fixed port: the last one must be gone before the next starts.
+            await previous?.waitUntilExit(timeout: 4)
             // Subtitles go to the TV as a file. go2tv stops serving that file when it re-streams for another audio
             // track, so with subtitles the original file plays (direct play, HDR intact) and the TV's remote picks audio.
             var subFile: URL?
             if let sub = r.sub { subFile = await Casting.extractSubtitles(item, sub) }
+            guard current?.id == id else { return }   // stopped, or another cast began, while preparing
             var args = ["-v", item.url.path, "-t", tv.location]
             var note: String?
+            var transcoding = false
             if let subFile { args += ["-s", subFile.path] }
             if let a = r.audio, a.n != defaultAudio?.n {
                 if subFile == nil {
                     args += ["-a", String(a.n)]
                     if let ff = Shell.tool("ffmpeg") { args += ["-ffmpeg", ff] }
+                    transcoding = true
                 } else {
                     note = "Choose \(a.language) audio with your TV remote (audio track \(a.n))."
                 }
             }
             if r.sub != nil && subFile == nil { note = "These subtitles are pictures; turn them on with your TV remote." }
-            guard let p = PTYProcess(exe, args, onExit: { [weak self] in
-                Task { @MainActor in self?.session = nil; self?.active = nil }
-            }) else { lib.showToast("Couldn’t start go2tv"); return }
-            session = p
-            active = (item.kind == .episode ? "\(item.title) \(item.epLabel)" : item.title, tv.name, note)
+            let launched = Date()
+            var p: PTYProcess?
+            p = PTYProcess(exe, args, log: Casting.log, onExit: { [weak self] in
+                Task { @MainActor in
+                    guard let self, self.current?.id == id else { return }
+                    let quick = Date().timeIntervalSince(launched) < 10 && !self.started
+                    self.finish()
+                    // go2tv ending before the TV played means it couldn't reach the TV or the TV refused.
+                    if quick { lib.showToast("\(tv.name) didn’t start playing. \(Casting.lastError(Casting.log) ?? "")") }
+                }
+            })
+            guard let p else { finish(); lib.showToast("Couldn’t start go2tv"); return }
+            process = p
+            current?.note = note
+            current?.transcoding = transcoding
+            current?.phase = .waiting
+            askedAt = Date()
             lib.markPlayed(item)
-            lib.showToast("Playing on \(tv.name)", item: item)
+            watch(id, lib: lib)
         }
     }
 
+    /// Stops what's playing on the TV and closes go2tv.
     func stop() {
-        session?.stop()
-        session = nil
-        active = nil
+        process?.stop()
+        finish()
+    }
+
+    /// Quitting Reel: go2tv is its child and would be cut off mid-stream; ask it to stop the TV first.
+    func stopForQuit() {
+        process?.stopNow()
+        finish()
+    }
+
+    private func finish() {
+        process = nil
+        watcher?.cancel(); watcher = nil
+        current = nil; status = nil; askedAt = nil
+        keepAwake(false)
+    }
+
+    /// Pause / play, and 10 s back / 30 s forward, through go2tv's own keys (it handles seeking a transcoded stream).
+    func togglePause() { process?.send("p") }
+    func skip(forward: Bool) { process?.send(forward ? "\u{1b}[C" : "\u{1b}[D") }
+
+    /// The Mac must not sleep mid-film: it is the server the TV is reading from.
+    private func keepAwake(_ on: Bool) {
+        if on, awake == nil {
+            awake = ProcessInfo.processInfo.beginActivity(options: [.idleSystemSleepDisabled, .suddenTerminationDisabled],
+                                                          reason: "Playing a video on a TV")
+        } else if !on, let a = awake {
+            ProcessInfo.processInfo.endActivity(a); awake = nil
+        }
+    }
+
+    /// Asks the TV every 2 s what it's doing. Once it plays: resumes where IINA left off (direct play only), marks the
+    /// item watched past 92%, and ends the cast when the TV stops (end of the video, or Stop on its remote).
+    private func watch(_ id: UUID, lib: Library) {
+        guard let s = current, let control = s.tv.control else { return }
+        watcher = Task { [weak self] in
+            var stoppedPolls = 0, failedPolls = 0
+            var resumed = false, markedWatched = false
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                guard let self, self.current?.id == id else { return }
+                guard let st = await SSDP.status(control) else {
+                    failedPolls += 1
+                    // The TV stopped answering (turned off, left the network) for a good while: end the cast.
+                    if failedPolls >= 15, self.started { self.stop(); lib.showToast("Lost touch with \(s.tv.name)") ; return }
+                    continue
+                }
+                failedPolls = 0
+                guard !Task.isCancelled, self.current?.id == id else { return }
+                self.status = st
+                if st.state == "PLAYING", self.current?.phase != .started {
+                    self.current?.phase = .started
+                    if !resumed, !s.transcoding, s.item.resume > 30, st.duration == 0 || s.item.resume < st.duration * 0.92 {
+                        resumed = true
+                        _ = await SSDP.seek(control, to: s.item.resume)
+                    }
+                }
+                if !markedWatched, st.duration > 0, st.position / st.duration >= 0.92 {
+                    markedWatched = true
+                    lib.setWatched([s.item], true)
+                }
+                if st.transportStatus == "ERROR_OCCURRED", !self.started {
+                    self.stop(); lib.showToast("\(s.tv.name) couldn’t play this file"); return
+                }
+                if self.started, ["STOPPED", "NO_MEDIA_PRESENT"].contains(st.state) {
+                    stoppedPolls += 1
+                    if stoppedPolls >= 2 { self.stop(); return }
+                } else { stoppedPolls = 0 }
+            }
+        }
+    }
+
+    /// The last readable line go2tv printed (its screen is full of terminal escapes).
+    static func lastError(_ log: URL) -> String? {
+        guard let d = try? Data(contentsOf: log), let s = String(data: d, encoding: .utf8) else { return nil }
+        let clean = s.replacingOccurrences(of: "\u{1b}(\\[[0-9;?>]*[A-Za-z]|\\][^\u{7}\u{1b}]*(\u{7}|\u{1b}\\\\)|[()][A-Z0-9])", with: "", options: .regularExpression)
+        if let e = clean.range(of: "Encountered error(s): ") { return clean[e.upperBound...].split(whereSeparator: \.isNewline).first.map(String.init) }
+        return nil
     }
 
     /// Text subtitle track → .srt next to Reel's data, for go2tv's -s. Picture subtitles (PGS, DVD) can't be converted.
+    /// Kept between casts (keyed by file and track), since reading a whole file for its subtitles takes a while.
     static func extractSubtitles(_ item: Item, _ sub: Track) async -> URL? {
         guard ["subrip", "ass", "ssa", "mov_text", "webvtt", "text"].contains(sub.codec), let ff = Shell.tool("ffmpeg") else { return nil }
         let dir = Paths.data.appending(path: "cast")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let out = dir.appending(path: "\(item.id)-s\(sub.n).srt")
-        await Shell.run(ff, ["-v", "error", "-y", "-i", item.url.path, "-map", "0:s:\(sub.n - 1)", "-c:s", "srt", out.path], timeout: 120)
-        return FileManager.default.fileExists(atPath: out.path) ? out : nil
+        let out = dir.appending(path: "\(item.id)-\(item.size)-s\(sub.n).srt")
+        if let a = try? FileManager.default.attributesOfItem(atPath: out.path), (a[.size] as? Int ?? 0) > 0 { return out }
+        let tmp = dir.appending(path: "\(UUID().uuidString).srt")
+        await Shell.run(ff, ["-v", "error", "-y", "-i", item.url.path, "-map", "0:s:\(sub.n - 1)", "-c:s", "srt", tmp.path], timeout: 180)
+        guard let a = try? FileManager.default.attributesOfItem(atPath: tmp.path), (a[.size] as? Int ?? 0) > 0 else {
+            try? FileManager.default.removeItem(at: tmp); return nil
+        }
+        try? FileManager.default.removeItem(at: out)
+        try? FileManager.default.moveItem(at: tmp, to: out)
+        return out
     }
 
     static func askForGo2TV() {
@@ -166,7 +308,57 @@ enum SSDP {
             guard let a = x.range(of: "<\(t)>"), let b = x.range(of: "</\(t)>", range: a.upperBound..<x.endIndex) else { return nil }
             return String(x[a.upperBound..<b.lowerBound])
         }
-        return TVDevice(name: Library.htmlText(tag("friendlyName") ?? url.host() ?? "TV"), location: location)
+        // The AVTransport service's controlURL (relative to the description URL, or URLBase when given).
+        var control: String?
+        if let svc = x.range(of: "urn:schemas-upnp-org:service:AVTransport:"),
+           let c = x.range(of: "<controlURL>", range: svc.upperBound..<x.endIndex),
+           let e = x.range(of: "</controlURL>", range: c.upperBound..<x.endIndex) {
+            let rel = x[c.upperBound..<e.lowerBound].trimmingCharacters(in: .whitespaces)
+            let base = tag("URLBase").flatMap(URL.init(string:)) ?? url
+            control = URL(string: rel, relativeTo: base)?.absoluteString
+        }
+        return TVDevice(name: Library.htmlText(tag("friendlyName") ?? url.host() ?? "TV"), location: location, control: control, udn: tag("UDN"))
+    }
+
+    /// GetTransportInfo + GetPositionInfo. Nil if the TV doesn't answer.
+    static func status(_ control: String) async -> TVStatus? {
+        func call(_ action: String) async -> String? { await soap(control, action) }
+        func tag(_ x: String, _ t: String) -> String? {
+            guard let a = x.range(of: "<\(t)>"), let b = x.range(of: "</\(t)>", range: a.upperBound..<x.endIndex) else { return nil }
+            return String(x[a.upperBound..<b.lowerBound])
+        }
+        func secs(_ s: String?) -> Double {
+            guard let s else { return 0 }
+            let p = s.split(separator: ".")[0].split(separator: ":").compactMap { Double($0) }
+            return p.count == 3 ? p[0] * 3600 + p[1] * 60 + p[2] : 0
+        }
+        guard let info = await call("GetTransportInfo"), let state = tag(info, "CurrentTransportState") else { return nil }
+        let pos = await call("GetPositionInfo") ?? ""
+        return TVStatus(state: state, transportStatus: tag(info, "CurrentTransportStatus") ?? "OK",
+                        position: secs(tag(pos, "RelTime")), duration: secs(tag(pos, "TrackDuration")))
+    }
+
+    /// Seeks to a time (direct play: the TV fetches that byte range itself).
+    static func seek(_ control: String, to seconds: Double) async -> Bool {
+        let s = Int(seconds)
+        let t = String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
+        return await soap(control, "Seek", "<Unit>REL_TIME</Unit><Target>\(t)</Target>")?.contains("SeekResponse") == true
+    }
+
+    /// One AVTransport action; the reply body, or nil if the TV didn't answer.
+    static func soap(_ control: String, _ action: String, _ extra: String = "") async -> String? {
+            guard let url = URL(string: control) else { return nil }
+            var r = URLRequest(url: url, timeoutInterval: 3)
+            r.httpMethod = "POST"
+            r.setValue("text/xml; charset=\"utf-8\"", forHTTPHeaderField: "Content-Type")
+            r.setValue("\"urn:schemas-upnp-org:service:AVTransport:1#\(action)\"", forHTTPHeaderField: "SOAPACTION")
+            r.httpBody = Data("""
+                <?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" \
+                s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:\(action) \
+                xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID>\(extra)</u:\(action)></s:Body></s:Envelope>
+                """.utf8)
+            guard let (d, _) = try? await URLSession.shared.data(for: r) else { return nil }
+            return String(data: d, encoding: .utf8)
     }
 }
 
@@ -175,9 +367,12 @@ enum SSDP {
 final class PTYProcess: @unchecked Sendable {
     private let pid: pid_t
     private let master: Int32
-    private var finished = false
+    private let lock = NSLock()
+    private var _finished = false
+    var finished: Bool { lock.withLock { _finished } }
 
-    init?(_ exe: String, _ args: [String], onExit: @escaping @Sendable () -> Void) {
+    /// `log`: where its screen output goes (kept for diagnosing a cast that doesn't start).
+    init?(_ exe: String, _ args: [String], log: URL? = nil, onExit: @escaping @Sendable () -> Void) {
         let argv: [UnsafeMutablePointer<CChar>?] = ([exe] + args).map { strdup($0) } + [nil]
         defer { argv.forEach { free($0) } }
         var m: Int32 = 0
@@ -186,25 +381,50 @@ final class PTYProcess: @unchecked Sendable {
         guard p > 0 else { return nil }
         pid = p
         master = m
-        // Drain its screen output so it never blocks; report when it exits.
+        // Drain its screen output (to the log) so it never blocks; report when it exits.
         let fd = m
-        Thread.detachNewThread { [weak self] in
+        if let log { FileManager.default.createFile(atPath: log.path, contents: nil) }
+        let out = log.flatMap { try? FileHandle(forWritingTo: $0) }
+        Thread.detachNewThread { [self] in
             var buf = [UInt8](repeating: 0, count: 4096)
-            while read(fd, &buf, buf.count) > 0 {}
+            while true {
+                let n = read(fd, &buf, buf.count)
+                if n <= 0 { break }
+                out?.write(Data(buf[0..<n]))
+            }
+            try? out?.close()
             var st: Int32 = 0
             waitpid(p, &st, 0)
+            lock.withLock { _finished = true }
             close(fd)
-            self?.finished = true
             onExit()
         }
     }
 
-    /// Presses Esc (go2tv's "stop and exit"), then makes sure.
+    /// Types into its terminal (go2tv's keys: p, arrows, Esc).
+    func send(_ keys: String) {
+        guard !finished else { return }
+        _ = keys.withCString { write(master, $0, strlen($0)) }
+    }
+
+    /// Presses Esc (go2tv's "stop and exit": it tells the TV to stop), then makes sure.
     func stop() {
         guard !finished else { return }
-        var esc: UInt8 = 0x1b
-        _ = write(master, &esc, 1)
-        let p = pid
-        DispatchQueue.global().asyncAfter(deadline: .now() + 2) { kill(p, SIGTERM) }
+        send("\u{1b}")
+        DispatchQueue.global().asyncAfter(deadline: .now() + 2) { [self] in if !finished { kill(pid, SIGTERM) } }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 5) { [self] in if !finished { kill(pid, SIGKILL) } }
+    }
+
+    /// Stops it the same way, synchronously; for quitting the app.
+    func stopNow() {
+        guard !finished else { return }
+        send("\u{1b}")
+        for _ in 0..<15 where !finished { usleep(100_000) }
+        if !finished { kill(pid, SIGTERM) }
+    }
+
+    func waitUntilExit(timeout: Double) async {
+        let end = Date().addingTimeInterval(timeout)
+        while !finished && Date() < end { try? await Task.sleep(for: .milliseconds(100)) }
     }
 }
