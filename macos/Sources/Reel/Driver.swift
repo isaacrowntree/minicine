@@ -106,6 +106,9 @@ import Foundation
         case "cast-skip": c.skip(forward: r["forward"] as? Bool ?? true); return ["ok": true]
         case "cast-stop": c.stop(); return ["ok": true]
         case "toasts": return ["ok": true, "toasts": toasts]
+        case "api":
+            ApiServer.shared.enabled = r["on"] as? Bool ?? true
+            return ["ok": true, "running": ApiServer.shared.running, "endpoint": ApiServer.endpoint, "error": ApiServer.shared.error as Any? ?? NSNull()]
         case "quit": return ["ok": true]
         default: return ["ok": false, "error": "unknown command"]
         }

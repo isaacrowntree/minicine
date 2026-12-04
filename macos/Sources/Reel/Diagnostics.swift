@@ -33,11 +33,13 @@ import SwiftUI
 /// `Reel --render-detail <search> <out.png> [width]`: draws a title's detail screen to a PNG without opening a window.
 @MainActor
 enum DetailRenderer {
-    /// `Reel --render-home <out.png>`: the home screen at 1400x900 (the window's default layout size).
+    /// `Reel --render-home <out.png> [height]`: the home screen at 1400x900 (the window's default layout size), or taller
+    /// to show the rows further down.
     static func renderHomeIfAsked() {
         let args = CommandLine.arguments
         guard let i = args.firstIndex(of: "--render-home"), i + 1 < args.count else { return }
         NSApplication.shared.setActivationPolicy(.prohibited)
+        let height = i + 2 < args.count ? CGFloat(Double(args[i + 2]) ?? 900) : 900
         let lib = Library()
         Backdrop.shared.refresh()   // shown when the library is empty
         // REEL_RENDER_LOADING=1: the screen as it looks before the first scan finishes.
@@ -47,7 +49,7 @@ enum DetailRenderer {
             RunLoop.main.run(until: Date().addingTimeInterval(10))   // metadata + artwork
             preload(lib.titles)
         }
-        let view = ContentView().environment(lib).environment(\.reelStatic, true).environment(\.colorScheme, .dark).frame(width: 1400, height: 900).background(Color.bg)
+        let view = ContentView().environment(lib).environment(\.reelStatic, true).environment(\.colorScheme, .dark).frame(width: 1400, height: height).background(Color.bg)
         write(view, to: URL(fileURLWithPath: args[i + 1]))
     }
 

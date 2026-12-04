@@ -122,6 +122,9 @@ static class Driver
             case "cast-skip": c.Skip((bool?)r["forward"] ?? true); return new() { ["ok"] = true };
             case "cast-stop": c.Stop(); return new() { ["ok"] = true };
             case "toasts": return new() { ["ok"] = true, ["toasts"] = new JsonArray(toasts.Select(t => (JsonNode)JsonValue.Create(t)!).ToArray()) };
+            case "api":
+                lib.SetApiEnabled((bool?)r["on"] ?? true);
+                return new() { ["ok"] = true, ["running"] = lib.Api.Running, ["endpoint"] = ApiServer.Endpoint, ["error"] = lib.Api.Error };
             case "quit": return new() { ["ok"] = true };
             default: return new() { ["ok"] = false, ["error"] = "unknown command" };
         }

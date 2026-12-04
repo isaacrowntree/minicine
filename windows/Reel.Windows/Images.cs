@@ -99,4 +99,95 @@ static class Images
     }
 
     public static void Logo(Image img, string path) => Show(img, "logo:" + path, () => Task.FromResult<string?>(path), 0);
+
+    // ---------- pictures from the web (video thumbnails), kept for the session ----------
+
+    static readonly System.Net.Http.HttpClient http = new() { Timeout = TimeSpan.FromSeconds(15) };
+    static readonly Dictionary<string, Task<BitmapSource?>> web = [];
+
+    /// Shows a picture from a URL (YouTube thumbnails), downloaded and decoded off the UI thread.
+    public static async void Web(Image img, string url, double dipWidth)
+    {
+        img.Tag = url;
+        if (!web.TryGetValue(url, out var t))
+        {
+            var width = PixelsFor(dipWidth);
+            web[url] = t = Task.Run(async () =>
+            {
+                try
+                {
+                    var bytes = await http.GetByteArrayAsync(url);
+                    var bmp = new BitmapImage();
+                    bmp.BeginInit();
+                    bmp.CacheOption = BitmapCacheOption.OnLoad;
+                    bmp.StreamSource = new MemoryStream(bytes);
+                    bmp.DecodePixelWidth = width;
+                    bmp.EndInit();
+                    bmp.Freeze();
+                    return (BitmapSource?)bmp;
+                }
+                catch { return null; }
+            });
+        }
+        var done = t.IsCompleted;
+        var result = await t;
+        if (result is null || img.Tag as string != url) return;
+        img.Source = result;
+        if (!done) { img.Opacity = 0; Ui.Fade(img, 1, 250); }
+    }
+
+    // ---------- ambient colour (the glow around the details panel) ----------
+
+    static readonly Dictionary<string, System.Windows.Media.Color> ambient = [];
+
+    /// The average colour of a title's artwork, a little brightened, like the Mac's Ambient.color. Null if it can't be read.
+    public static async Task<System.Windows.Media.Color?> AmbientAsync(Item item, Meta? meta)
+    {
+        var path = meta?.BackdropPath is { } b && File.Exists(b) ? b : await Library.ThumbnailAsync(item);
+        if (path is null) return null;
+        if (ambient.TryGetValue(path, out var known)) return known;
+        var bmp = await Load(path, 64);
+        if (bmp is null) return null;
+        var c = await Task.Run(() => Average(bmp));
+        if (c is { } v) ambient[path] = v;
+        return c;
+    }
+
+    static System.Windows.Media.Color? Average(BitmapSource src)
+    {
+        try
+        {
+            var bgra = new FormatConvertedBitmap(src, System.Windows.Media.PixelFormats.Bgra32, null, 0);
+            int w = bgra.PixelWidth, h = bgra.PixelHeight;
+            if (w == 0 || h == 0) return null;
+            var px = new byte[w * h * 4];
+            bgra.CopyPixels(px, w * 4, 0);
+            double r = 0, g = 0, b = 0;
+            for (var i = 0; i < px.Length; i += 4) { b += px[i]; g += px[i + 1]; r += px[i + 2]; }
+            var n = w * h * 255.0;
+            r /= n; g /= n; b /= n;
+            // As on the Mac (Motion.swift Ambient): the average, more saturated, kept in a usable brightness range.
+            var max = Math.Max(r, Math.Max(g, b)); var min = Math.Min(r, Math.Min(g, b));
+            var hue = 0.0;
+            if (max > min)
+            {
+                var d = max - min;
+                hue = max == r ? (g - b) / d % 6 : max == g ? (b - r) / d + 2 : (r - g) / d + 4;
+                hue = (hue * 60 + 360) % 360;
+            }
+            var sat = max > 0 ? (max - min) / max : 0;
+            sat = Math.Min(0.85, sat * 1.5 + 0.08);
+            var val = Math.Min(0.75, Math.Max(0.38, max * 1.5));
+            return FromHsv(hue, sat, val);
+        }
+        catch { return null; }
+    }
+
+    static System.Windows.Media.Color FromHsv(double h, double s, double v)
+    {
+        var c = v * s; var x = c * (1 - Math.Abs(h / 60 % 2 - 1)); var m = v - c;
+        var (r, g, b) = h < 60 ? (c, x, 0.0) : h < 120 ? (x, c, 0.0) : h < 180 ? (0.0, c, x) : h < 240 ? (0.0, x, c) : h < 300 ? (x, 0.0, c) : (c, 0.0, x);
+        static byte B(double d) => (byte)Math.Round(Math.Clamp(d, 0, 1) * 255);
+        return System.Windows.Media.Color.FromRgb(B(r + m), B(g + m), B(b + m));
+    }
 }

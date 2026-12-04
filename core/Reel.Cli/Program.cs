@@ -3,6 +3,8 @@ using Reel;
 // reel-cli --dump-tracks [folder]   prints each file's tracks and what Reel would pick (same output as `Reel --dump-tracks` on macOS)
 // reel-cli --list [folder]          prints the library as Reel groups it
 // reel-cli --driver                 integration-test driver (JSON lines on stdin/stdout; tests/integration/PROTOCOL.md)
+// reel-cli play pioneer one …        the reel command (shipped on Windows as reel.com; `reel help` lists the commands)
+if (ReelCommand.IsCommand(args)) return ReelCommand.Run(args);
 if (args.FirstOrDefault() == "--driver") return Driver.Run();
 var folder = args.Length > 1 ? args[1] : Paths.DefaultDownloads();
 switch (args.FirstOrDefault())

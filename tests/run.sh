@@ -7,6 +7,7 @@ cd "$(dirname "$0")/.."
 ROOT=$PWD
 ./tests/make-fixtures.sh "$ROOT/tests/.fixtures" >/dev/null
 fail=0
+if python3 tools/gen-api.py --check; then echo "PASS  generated API code matches api/openapi.json"; else echo "FAIL  generated API code is out of date"; fail=1; fi
 check() {   # name, normalized output file
   if diff -u tests/expected-picks.txt "$2" > "$2.diff"; then echo "PASS  $1 track picks"; else echo "FAIL  $1 track picks"; cat "$2.diff"; fail=1; fi
 }

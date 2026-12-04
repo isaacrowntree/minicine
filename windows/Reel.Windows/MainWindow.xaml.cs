@@ -36,6 +36,7 @@ public partial class MainWindow : Window
     string? lastFocusKey;
     string? shownToast;
     Action? closeConfirm;
+    string? skeletonKey, emptyKey;
     double pad = 28, cardW = 260, gridW = 260;
     int cols = 4;
 
@@ -72,6 +73,7 @@ public partial class MainWindow : Window
         Page.AddHandler(RequestBringIntoViewEvent, new RequestBringIntoViewEventHandler(OnPageBringIntoView));
 
         Lib.Changed += Refresh;
+        Lib.Command += OnCommand;
         Lib.PlayerClosed += () => Chrome.BringToFront(this);
         Closing += (_, _) => Lib.Casting.StopForQuit();      // stop the TV before go2tv is cut off mid-stream
         SourceInitialized += (_, _) =>
@@ -87,9 +89,15 @@ public partial class MainWindow : Window
             try { await Lib.StartAsync(); }
             catch (Exception e) { App.Log(e); ShowError("Couldn’t scan your folders. Details are in error.log."); }
             if (FocusManager.GetFocusedElement(this) is null) FocusFirstCard();
+            libraryStarted = true;
+            foreach (var link in pendingLinks) await HandleLink(link);
+            pendingLinks.Clear();
         };
         DpiChanged += (_, e) => Images.SetDpi(e.NewDpi.DpiScaleX);
-        Activated += (_, _) => Lib.RefreshResume();      // pick up resume points the player wrote meanwhile
+        Activated += (_, _) => { Lib.RefreshResume(); UpdateTrailer(); };      // pick up resume points the player wrote meanwhile
+        Deactivated += (_, _) => UpdateTrailer();
+        StateChanged += (_, _) => UpdateTrailer();
+        Scroller.ScrollChanged += (_, _) => UpdateTrailer();
         Scroller.SizeChanged += (_, _) => Relayout();
         PreviewKeyDown += OnPreviewKeyDown;
         PreviewTextInput += OnPreviewTextInput;
@@ -121,8 +129,8 @@ public partial class MainWindow : Window
         if (tab != Tab.Home)
         {
             var type = tab switch { Tab.Movies => TitleType.Movie, Tab.Shows => TitleType.Show, _ => TitleType.Video };
-            var name = TabNames.First(x => x.Tab == tab).Name;
-            return (null, [new Section(name, Lib.Titles.Where(t => t.Type == type).OrderByDescending(t => t.Added).ToList(), false)]);
+            // Genre strips first, then everything as a grid.
+            return (null, Lib.TabRows(type).Select(r => new Section(r.Name, r.Titles, !r.Grid)).ToList());
         }
         return (Lib.Hero(), Lib.HomeRows().Select(r => new Section(r.Name, r.Titles, true)).ToList());
     }
@@ -134,13 +142,30 @@ public partial class MainWindow : Window
         var (heroTitle, sections) = BuildSections();
         sections = sections.Where(s => s.Titles.Count > 0).ToList();
 
-        // Hero
-        if (heroTitle is null) { hero = null; HeroHost.Content = null; }
-        else if (hero is not null && hero.Title.Id == heroTitle.Id) hero.Update(heroTitle);
-        else { hero = new HeroView(this, heroTitle); HeroHost.Content = hero; }
+        // Hero, or while the first scan runs, a skeleton of the home page.
         var viewH = Scroller.ActualHeight > 0 ? Scroller.ActualHeight : 900;
-        hero?.Layout(Math.Round(Math.Min(viewH * 0.72, Scroller.ActualWidth * 0.52)), pad);
-        RowsPanel.Margin = new Thickness(0, hero is null ? 84 : -60, 0, 0);
+        var heroH = Math.Round(Math.Min(viewH * 0.72, Scroller.ActualWidth * 0.52));
+        var loading = !Lib.Loaded && query.Length == 0 && sections.Count == 0;
+        if (loading)
+        {
+            hero?.StopTrailer();
+            hero = null;
+            var sk = $"{Scroller.ActualWidth}|{heroH}|{pad}|{cardW}";
+            if (sk != skeletonKey || HeroHost.Content is HeroView or null)
+            {
+                skeletonKey = sk;
+                HeroHost.Content = Placeholders.SkeletonHome(Scroller.ActualWidth, heroH, pad, cardW, Gap);
+            }
+        }
+        else
+        {
+            skeletonKey = null;
+            if (heroTitle is null) { hero?.StopTrailer(); hero = null; HeroHost.Content = null; }
+            else if (hero is not null && hero.Title.Id == heroTitle.Id) hero.Update(heroTitle);
+            else { hero?.StopTrailer(); hero = new HeroView(this, heroTitle); HeroHost.Content = hero; }
+        }
+        hero?.Layout(heroH, pad);
+        RowsPanel.Margin = new Thickness(0, loading ? 0 : hero is null ? 84 : -60, 0, 0);
 
         // Rows: one strip per Home section; grid sections are cut into rows of `cols` cards.
         var rows = new List<(string? Header, string Section, List<Title> Titles, bool Strip)>();
@@ -158,22 +183,12 @@ public partial class MainWindow : Window
                 for (var c = 0; c < rows[r].Titles.Count && c < nav[r].Count; c++)
                     nav[r][c].Update(rows[r].Titles[c]);
 
-        // Empty state
-        if (sections.Count == 0)
-        {
-            EmptyText.Text = !Lib.Loaded ? "Scanning your folders…"
-                : Tools.Find("ffprobe") is null ? "Reel needs ffprobe to read your videos. Install FFmpeg (winget install Gyan.FFmpeg), then restart Reel."
-                : query.Length > 0 ? $"Nothing matches “{query}”."
-                : Lib.Roots.Count == 0 ? "Reel isn’t watching any folders yet. Choose the folders where your films and shows are."
-                : tab == Tab.Home ? $"No videos found in {string.Join(", ", Lib.Roots)}. Add folders in Settings (Ctrl+,)."
-                : "Nothing here yet.";
-            EmptyText.Margin = new Thickness(pad, Math.Max(120, viewH * 0.3), pad, 0);
-            EmptyText.Visibility = Visibility.Visible;
-            var choose = Lib.Loaded && query.Length == 0 && Lib.Roots.Count == 0;
-            if (choose && EmptyAction.Content is null) EmptyAction.Content = Ui.Button("Choose Folders…", "PillPrimary", OpenSettings);
-            EmptyAction.Visibility = choose ? Visibility.Visible : Visibility.Collapsed;
-        }
-        else { EmptyText.Visibility = Visibility.Collapsed; EmptyAction.Visibility = Visibility.Collapsed; }
+        // Empty states (with a film's backdrop behind them when there are no videos at all).
+        if (sections.Count == 0 && !loading) ShowEmpty(viewH);
+        else { emptyKey = null; EmptyHost.Content = null; }
+        var bare = Lib.Loaded && Lib.Titles.Count == 0 && query.Length == 0;
+        if (bare && BackdropHost.Content is null) BackdropHost.Content = new BackdropView();
+        else if (!bare) BackdropHost.Content = null;
 
         ScanningText.Visibility = Lib.Scanning ? Visibility.Visible : Visibility.Collapsed;
         foreach (var (t, b) in tabButtons) b.Tag = t == tab && query.Length == 0 ? "on" : null;
@@ -200,6 +215,90 @@ public partial class MainWindow : Window
 
         // Play on TV
         CastingHost.Visibility = casting.Refresh() ? Visibility.Visible : Visibility.Collapsed;
+        UpdateTrailer();
+    }
+
+    /// The banner trailer plays only when nothing else needs the screen: trailers on, details closed, player idle,
+    /// Reel active and not minimised, and the banner mostly on screen.
+    void UpdateTrailer()
+    {
+        if (hero is null) return;
+        hero.SetTrailerAllowed(Lib.Settings.BannerTrailers && detail is null && !Lib.Player.IsActive && IsActive
+            && WindowState != WindowState.Minimized && ConfirmHost.Content is null && Scroller.VerticalOffset < hero.Height * 0.6);
+    }
+
+    void ShowEmpty(double viewH)
+    {
+        var folders = string.Join(", ", Lib.Roots);
+        string kind = Lib.Loaded && Lib.Titles.Count == 0 && Tools.Find("ffprobe") is null ? "ffprobe"
+            : query.Length > 0 ? "query:" + query
+            : Lib.Roots.Count == 0 ? "roots"
+            : Lib.Titles.Count == 0 ? "none:" + folders
+            : "tab:" + tab;
+        EmptyHost.Margin = new Thickness(pad, Math.Max(40, viewH * 0.2), pad, 0);
+        if (kind == emptyKey) return;
+        emptyKey = kind;
+        Button Add() => Ui.Pill("Add Folders…", Ui.GFolderAdd, true, AddFolders);
+        EmptyHost.Content = kind switch
+        {
+            "ffprobe" => Placeholders.EmptyMessage(Ui.GWarn, "Reel needs FFmpeg",
+                "Reel reads your videos with ffprobe, part of FFmpeg. Install it (winget install Gyan.FFmpeg), then restart Reel."),
+            _ when query.Length > 0 => Placeholders.EmptyMessage(Ui.GSearch, $"No results for “{query}”",
+                "Check the spelling, or try a show, a film or an actor’s name.",
+                Ui.Pill("Clear Search", Ui.GClose, false, () => { Search.Text = ""; FocusSearch(); })),
+            "roots" => Placeholders.EmptyMessage(Ui.GFilm, "Bring your films and shows",
+                "Choose the folders where your videos are. Reel finds the films, shows and episodes, and adds posters and details.", Add()),
+            _ when Lib.Titles.Count == 0 => Placeholders.EmptyMessage(Ui.GFilm, "No videos yet",
+                $"Nothing to play in {folders} so far. Videos show up here as soon as they’re added.",
+                Add(), Ui.Pill("Change Folders…", Ui.GSettings, false, OpenSettings)),
+            _ => Placeholders.EmptyMessage(Ui.GFilm, "Nothing here yet",
+                $"No {TabNames.First(x => x.Tab == tab).Name.ToLowerInvariant()} in your folders yet. They show up here as soon as they’re added."),
+        };
+    }
+
+    /// Adds folders chosen in the folder picker (and scans them).
+    public void AddFolders()
+    {
+        var dlg = new Microsoft.Win32.OpenFolderDialog { Title = "Choose folders with videos", Multiselect = true };
+        if (dlg.ShowDialog(this) != true) return;
+        var roots = Lib.Settings.Roots.ToList();
+        foreach (var f in dlg.FolderNames)
+            if (!roots.Contains(f, StringComparer.OrdinalIgnoreCase)) roots.Add(f);
+        Lib.SetRoots(roots);
+        Refresh();
+    }
+
+    // ---------- reel:// links and commands from the reel command ----------
+
+    bool libraryStarted;
+    readonly List<string> pendingLinks = [];
+
+    /// A reel:// link, from the command line or forwarded by a second launch. Held until the first scan is done.
+    public async Task HandleLink(string link)
+    {
+        if (!libraryStarted) { pendingLinks.Add(link); return; }
+        try { await Links.HandleAsync(Lib, link); }
+        catch (Exception e) { App.Log(e); }
+    }
+
+    /// ("open", title id) shows that title's details; ("search", text) searches for it.
+    void OnCommand(string kind, string arg)
+    {
+        Chrome.BringToFront(this);
+        if (ConfirmHost.Content is not null) closeConfirm?.Invoke();
+        if (kind == "open")
+        {
+            if (Lib.Titles.FirstOrDefault(t => t.Id == arg) is not { } t) return;
+            if (detail is not null && detail.TitleId != t.Id) CloseDetails();
+            if (detail is null) OpenDetails(t);
+        }
+        else if (kind == "search")
+        {
+            CloseDetails();
+            Search.Text = arg;
+            Search.Focus();
+            Search.CaretIndex = Search.Text.Length;
+        }
     }
 
     void BuildRows(List<(string? Header, string Section, List<Title> Titles, bool Strip)> rows)
@@ -375,6 +474,7 @@ public partial class MainWindow : Window
         detail = new DetailView(this, t);
         DetailHost.Content = detail;
         NowPlayingHost.Visibility = Visibility.Collapsed;
+        UpdateTrailer();
     }
 
     public void CloseDetails()

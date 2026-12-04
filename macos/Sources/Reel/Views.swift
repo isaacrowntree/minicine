@@ -872,18 +872,24 @@ struct DetailView: View {
             Artwork(item: it, meta: title.meta).frame(height: height).frame(maxWidth: .infinity).clipped()
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("root")) } action: { onHeroFrame($0) }
             if let id = autoTrailer, !trailerOn {
-                TrailerPlayer(videoID: id, muted: autoMuted, controls: false, cover: true) { state in
-                    if state == "playing" {
-                        Task { @MainActor in
-                            try? await Task.sleep(for: .seconds(1.4))
-                            withAnimation(.easeInOut(duration: 1.4)) { autoShown = true }
+                // Fitted whole on a black stage, never cropped: trailers come in every shape (many are a wide film
+                // letterboxed inside 16:9), and their black bars disappear into the stage. Its top fades into the panel.
+                ZStack {
+                    Color.black
+                    TrailerPlayer(videoID: id, muted: autoMuted, controls: false, cover: false) { state in
+                        if state == "playing" {
+                            Task { @MainActor in
+                                try? await Task.sleep(for: .seconds(1.4))
+                                withAnimation(.easeInOut(duration: 1.4)) { autoShown = true }
+                            }
                         }
-                    }
-                    if state == "ended" || state.hasPrefix("error") {
-                        withAnimation(.easeInOut(duration: 0.8)) { autoShown = false }
+                        if state == "ended" || state.hasPrefix("error") {
+                            withAnimation(.easeInOut(duration: 0.8)) { autoShown = false }
+                        }
                     }
                 }
                 .frame(height: height).frame(maxWidth: .infinity).clipped()
+                .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.16)], startPoint: .top, endPoint: .bottom))
                 .opacity(autoShown ? 1 : 0)
                 .allowsHitTesting(false)
             }

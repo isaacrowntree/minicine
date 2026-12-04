@@ -11,6 +11,8 @@ A poster-wall browser for the videos in your folders (Downloads by default). It 
 - **FFmpeg**, for `ffprobe`, which reads each file's length, resolution and tracks: `winget install Gyan.FFmpeg`
 
 - **go2tv** (optional, for Play on TV): see [Play on TV](#play-on-tv).
+- **yt-dlp** (optional, for recaps and season trailers on a show's page): `winget install yt-dlp`
+- **Microsoft Edge WebView2 Runtime** (for trailers). It comes with Windows 11 and current Windows 10; without it Reel simply shows no trailers.
 
 Restart Reel after installing either one. It looks for the tools on `PATH`, in winget's `%LOCALAPPDATA%\Microsoft\WinGet\Links`, in scoop and chocolatey shims, in `Program Files\mpv` and `Program Files\mpv.net`, and next to `Reel.exe`. Reel only checks once per launch, which is why it needs the restart. To use another mpv-compatible player, pick its `.exe` in Settings → Player.
 
@@ -44,6 +46,12 @@ Get-ChildItem -Recurse .\Reel | Unblock-File
 | Shift+wheel, tilt wheel or sideways swipe | Scroll a row horizontally |
 | Shift+F10 or the Menu key | Context menu for the focused card |
 
+Home has rows for Continue watching, Recently added, Shows, Movies, 4K & HDR and up to five genres, under a banner that fades from the artwork into the title's trailer (muted, with an unmute button) after a few seconds. The trailer waits while the details are open, a video is playing, Reel is in the background or minimised, or the banner is scrolled away; turn it off in Settings → Playback. The Movies, Shows and Other videos tabs show genre rows, then everything as a grid. Search matches titles, file names, genres, cast, directors and writers.
+
+Until the first scan finishes, Home shows its own shape in soft, pulsing placeholders. With no folders, or nothing in them, a backdrop from a popular film sits behind the message (with a link to it on IMDb).
+
+The details panel glows in the colour of the artwork. It has the IMDb rating (click it to open the title on IMDb), a Trailer button, and facts: cast, director and writers (hover a name for a card with their photo, what they're known for and an IMDb link), genres, status or release date, country and awards. A show's page lists its episodes with air dates, ratings and a Play on TV button on each, and a "Recaps & trailers" section: YouTube recaps of the previous season and trailers for the one you're on (found with yt-dlp). Click one to watch it in the banner, with sound.
+
 Right-click a card to play, play from the start, mark it as watched or unwatched, show it in Explorer, or move it to the Recycle Bin. For a release folder (one that isn't a library root) that holds no other videos, the whole folder goes to the Recycle Bin.
 
 You can change the audio and subtitle tracks in the details panel. Reel remembers your choice for every file with the same track layout, and for that show. A change you make in mpv while a file plays is remembered the same way.
@@ -56,14 +64,22 @@ It uses [go2tv](https://github.com/alexballas/go2tv), a free app. Download the W
 
 If a TV isn't found (some VPNs, such as Cloudflare WARP, block discovery), add its IP address in Settings → TVs. go2tv's output for the last cast is in `%LOCALAPPDATA%\Reel\cast\go2tv.log`.
 
+## Links and the reel command
+
+Reel registers `reel://` links for your user when it starts: `reel://play?title=pioneer one`, `reel://open?title=…`, `reel://search?q=…`, `reel://continue`, `reel://pause`, `reel://next`, `reel://stop`. Only one Reel runs at a time: opening a link (or Reel again) hands it to the running one.
+
+Settings → Control from other apps → **Allow the reel command** lets scripts, launchers, voice tools and AI assistants on this computer control Reel with the `reel` command (for example `reel play "pioneer one"`). It talks to Reel over a private named pipe; nothing outside this computer can reach it. It's off until you turn it on. **Add reel to PATH** puts it on your PATH. See the [command reference](https://github.com/isaacrowntree/reel/blob/master/api/README.md).
+
 ## Where data lives
 
 `%LOCALAPPDATA%\Reel\` holds:
 
-- `settings.json`: folders, autoplay, player path and TV addresses
+- `settings.json`: folders, autoplay, banner trailers, the reel command, player path and TV addresses
 - `state.json`: watched and played state, and track rules
 - `library-cache.json`: ffprobe results and Cinemeta metadata
-- `thumbs\` and `art\`: video frames, backdrops, logos and episode stills
+- `thumbs\` and `art\`: video frames, backdrops, logos, episode stills and cast photos
+- `people.json` and `backdrop.json`: cast and crew looked up on IMDb, and the backdrop behind the empty screens
+- `WebView2\`: the trailer player's browser data
 - `watch_later\`: mpv's resume points
 - `error.log`: anything that went wrong, if something did
 
@@ -106,9 +122,10 @@ In Visual Studio, open `windows\Reel.Windows\Reel.Windows.csproj` (it references
 
 - `App.xaml(.cs)`: startup, the theme, and error logging to `error.log`.
 - `Theme.xaml`: the palette and dark templates for buttons, text boxes, combo boxes, scroll bars, sliders, menus and tooltips.
-- `MainWindow.xaml(.cs)`: the top bar, Home (hero and rows), the grids, search, keyboard navigation, the details and confirm overlays, the toast and Now Playing.
-- `Views/`: `CardView`, `StripRow` (a horizontal row), `HeroView`, `DetailView` (with `EpisodeRow`), `NowPlayingBar`, `CastingBar` (Play on TV), `TrackCombo` and `SmoothScrollViewer`.
+- `MainWindow.xaml(.cs)`: the top bar, Home (hero and rows), the tabs (genre rows and grids), search, keyboard navigation, the loading skeleton and empty states, the details and confirm overlays, the toast, Now Playing, and `reel://` links and commands.
+- `Instance.cs`: one Reel at a time (a second launch forwards its link over a named pipe) and the `reel://` registration.
+- `Views/`: `CardView`, `StripRow` (a horizontal row), `HeroView` (with the banner trailer), `DetailView` (with `EpisodeRow`), `PeopleFact` (names with hover cards), `RecapsSection`, `TrailerView` (WebView2), `Placeholders` (skeleton, empty message, `BackdropView`), `NowPlayingBar`, `CastingBar` (Play on TV), `TrackCombo` and `SmoothScrollViewer`.
 - `Menus.cs`: the right-click menus, including Play on TV.
-- `Images.cs`: decodes images off the UI thread, frozen and cached, picking the backdrop, video frame, still or logo for each place.
+- `Images.cs`: decodes images off the UI thread, frozen and cached, picking the backdrop, video frame, still or logo for each place; web thumbnails; the artwork's ambient colour.
 - `Native.cs`: the dark title bar and Mica (DWM), and bringing the window forward when the player closes.
-- `SettingsWindow.cs`: folders, TVs, autoplay, remembered track patterns, and the player path.
+- `SettingsWindow.cs`: folders, TVs, autoplay, banner trailers, remembered track patterns, the reel command, and the player path.

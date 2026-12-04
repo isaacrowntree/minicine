@@ -22,6 +22,15 @@ sealed class DetailView : Grid
     readonly Border panel = new() { Background = Ui.Panel, CornerRadius = new CornerRadius(16), BorderBrush = Ui.WhiteA(0.08), BorderThickness = new Thickness(1) };
     readonly SmoothScrollViewer scroller = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, PanningMode = PanningMode.VerticalOnly };
     readonly Grid frame = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+    // A glow in the artwork's colour spilling out around the panel, like light off the screen (Views.swift).
+    readonly Border glow = new() { CornerRadius = new CornerRadius(40), Margin = new Thickness(-18), Opacity = 0, IsHitTestVisible = false, Background = Ui.WhiteA(0.12) };
+    readonly Border wash = new() { IsHitTestVisible = false, Opacity = 0 };
+
+    // The banner area survives rebuilds (they happen every second or so while something plays), so a trailer keeps playing.
+    readonly Grid heroSlot = new() { ClipToBounds = true };
+    readonly Grid trailerLayer = new() { Background = Brushes.Black, Visibility = Visibility.Collapsed };
+    readonly TrailerView trailer = new() { Opacity = 0 };
+    RecapsSection? recaps;
 
     // Focus targets, rebuilt with the content.
     Button? playButton;
@@ -42,7 +51,10 @@ sealed class DetailView : Grid
         var dim = new Border { Background = Ui.BlackA(0.75) };
         dim.MouseLeftButtonDown += (_, e) => { e.Handled = true; host.CloseDetails(); };
         Children.Add(dim);
+        Children.Add(wash);
 
+        glow.Effect = new BlurEffect { Radius = 70, KernelType = KernelType.Gaussian, RenderingBias = RenderingBias.Performance };
+        frame.Children.Add(glow);
         shadow.Effect = new DropShadowEffect { BlurRadius = 60, ShadowDepth = 20, Direction = 270, Opacity = 0.8, Color = Colors.Black };
         frame.Children.Add(shadow);
         panel.Child = scroller;
@@ -57,6 +69,21 @@ sealed class DetailView : Grid
         frame.Children.Add(close);
         Children.Add(frame);
 
+        trailerLayer.Children.Add(trailer);
+        var closeTrailer = Ui.Button(Ui.IconLabel(Ui.GClose, "Close", 10, 6), "PillSecondary", CloseTrailer, "Close the video");
+        closeTrailer.HorizontalAlignment = HorizontalAlignment.Left;
+        closeTrailer.VerticalAlignment = VerticalAlignment.Top;
+        closeTrailer.Margin = new Thickness(16);
+        closeTrailer.FontSize = 12;
+        trailerLayer.Children.Add(closeTrailer);
+        trailer.State += s =>
+        {
+            if (s == "playing") Ui.Fade(trailer, 1, 500);
+            else if (s is "ended" || s.StartsWith("error", StringComparison.Ordinal)) CloseTrailer();
+        };
+        Unloaded += (_, _) => trailer.Stop();
+        _ = LoadAmbient();
+
         panel.SizeChanged += (_, _) => panel.Clip = new RectangleGeometry(new Rect(0, 0, panel.ActualWidth, panel.ActualHeight), 16, 16);
         SizeChanged += (_, _) => Relayout();
         Loaded += (_, _) =>
@@ -67,6 +94,42 @@ sealed class DetailView : Grid
             Dispatcher.BeginInvoke(DispatcherPriority.Input, FocusInitial);
         };
     }
+
+    /// The glow takes the artwork's colour once it is known.
+    async Task LoadAmbient()
+    {
+        var c = await Images.AmbientAsync(Title.Item, Title.Meta);
+        var ambient = c ?? Color.FromRgb(0x29, 0x29, 0x29);
+        glow.Background = new SolidColorBrush(Ui.Mix(ambient, Colors.White, 0.08));
+        var radial = new RadialGradientBrush { RadiusX = 0.62, RadiusY = 0.62 };
+        radial.GradientStops.Add(new GradientStop(Ui.WithAlpha(ambient, 0.4), 0));
+        radial.GradientStops.Add(new GradientStop(Ui.WithAlpha(ambient, 0.12), 0.5));
+        radial.GradientStops.Add(new GradientStop(Colors.Transparent, 1));
+        wash.Background = radial;
+        Ui.Fade(glow, 0.55, 600);
+        Ui.Fade(wash, 1, 600);
+    }
+
+    // ---------- trailer / recap in the banner, with sound and YouTube's controls ----------
+
+    void PlayVideo(string id)
+    {
+        trailer.BeginAnimation(OpacityProperty, null);
+        trailer.Opacity = 0;
+        trailerLayer.Visibility = Visibility.Visible;
+        trailerLayer.Opacity = 0;
+        Ui.Fade(trailerLayer, 1, 300);
+        trailer.Play(id, muted: false, controls: true);
+        scroller.AnimateVertical(0);
+    }
+
+    void CloseTrailer()
+    {
+        trailer.Stop();
+        trailerLayer.Visibility = Visibility.Collapsed;
+    }
+
+    public bool TrailerOpen => trailerLayer.Visibility == Visibility.Visible;
 
     void Relayout()
     {
@@ -91,7 +154,7 @@ sealed class DetailView : Grid
         Rebuild(force: false);
     }
 
-    bool ContextMenuOpen => named.Values.OfType<FrameworkElement>().Any(e => e.ContextMenu?.IsOpen == true) || rows.Any(r => r.ContextMenu?.IsOpen == true);
+    bool ContextMenuOpen => named.Values.OfType<FrameworkElement>().Any(e => e.ContextMenu?.IsOpen == true) || rows.Any(r => r.MenuOpen);
 
     string Signature()
     {
@@ -130,7 +193,14 @@ sealed class DetailView : Grid
     {
         var t = Title; var it = t.Item;
         var root = new StackPanel();
-        root.Children.Add(Hero(it, w, Math.Round(w * 0.48)));
+        // Detach the persistent banner slot and recaps from the old content before reusing them.
+        if (heroSlot.Parent is Panel old) old.Children.Remove(heroSlot);
+        if (recaps?.Parent is Panel oldRecaps) oldRecaps.Children.Remove(recaps);
+        heroSlot.Children.Clear();
+        heroSlot.Height = Math.Round(w * 0.48);
+        heroSlot.Children.Add(Hero(it, w, heroSlot.Height));
+        heroSlot.Children.Add(trailerLayer);
+        root.Children.Add(heroSlot);
 
         var body = new StackPanel { Margin = new Thickness(40, 4, 40, 40) };
         var columns = new Grid();
@@ -139,7 +209,7 @@ sealed class DetailView : Grid
         columns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(270) });
 
         var left = new StackPanel();
-        var meta = Ui.MetaLine(t);
+        var meta = Ui.MetaLine(t, imdb: true);
         meta.Margin = new Thickness(0, 0, 0, 14);
         left.Children.Add(meta);
         if (t.Meta?.Overview is { Length: > 0 } o)
@@ -158,7 +228,13 @@ sealed class DetailView : Grid
         columns.Children.Add(facts);
         body.Children.Add(columns);
 
-        if (t.Type == TitleType.Show) body.Children.Add(Episodes());
+        if (t.Type == TitleType.Show)
+        {
+            var season = it.Season ?? 1;
+            if (recaps?.Key != $"{t.DisplayTitle}|{season}") recaps = new RecapsSection(t.DisplayTitle, season, v => PlayVideo(v.Id));
+            body.Children.Add(recaps);
+            body.Children.Add(Episodes());
+        }
         root.Children.Add(body);
         return root;
     }
@@ -217,6 +293,13 @@ sealed class DetailView : Grid
             start.Margin = new Thickness(10, 0, 0, 0);
             named["start"] = start;
             buttons.Children.Add(start);
+        }
+        if (t.Meta?.Trailers is { Count: > 0 } trailers && TrailerView.Available)
+        {
+            var tr = Ui.Pill("Trailer", Ui.GVideo, false, () => PlayVideo(trailers[0]));
+            tr.Margin = new Thickness(10, 0, 0, 0);
+            named["trailer"] = tr;
+            buttons.Children.Add(tr);
         }
         Button? more = null;
         more = Ui.Button(Ui.Icon(Ui.GMore, 15), "CircleButton", () => Menus.Popup(more!, m => Menus.FillTitle(m, Title, host, withInfo: false)), "More");
@@ -353,9 +436,15 @@ sealed class DetailView : Grid
             }
             p.Children.Add(f);
         }
-        if (t.Meta?.Cast is { Count: > 0 } cast) Fact("Cast", string.Join(", ", cast.Take(3)));
-        if (t.Meta?.Director is { Count: > 0 } dir) Fact("Director", string.Join(", ", dir.Take(2)));
+        if (t.Meta?.Cast is { Count: > 0 } cast) p.Children.Add(new PeopleFact("Cast", cast.Take(3).ToList()));
+        if (t.Meta?.Director is { Count: > 0 } dir) p.Children.Add(new PeopleFact("Director", dir.Take(2).ToList()));
+        if (t.Meta?.Writer is { Count: > 0 } wr) p.Children.Add(new PeopleFact(wr.Count == 1 ? "Writer" : "Writers", wr.Take(2).ToList()));
         if (t.Meta?.Genres is { Count: > 0 } genres) Fact("Genres", string.Join(", ", genres.Take(3)));
+        if (t.Type == TitleType.Show && t.Meta?.Status is { } st)
+            Fact("Status", st == "Continuing" ? "Still airing" + (t.Meta.Year is { } y ? $" · since {y}" : "") : st);
+        else if (t.Meta?.ReleasedText is { } rel) Fact("Released", rel);
+        if (t.Meta?.Country is { } country) Fact("Country", country);
+        if (t.Meta?.Awards is { } awards) Fact("Awards", awards);
         Fact("Video", it.VideoLine);
         if (it.AudioTracks.Count == 1 && it.SubTracks.Count == 0)
         {
@@ -411,7 +500,9 @@ sealed class DetailView : Grid
         switch (e.Key)
         {
             case Key.Escape:
-                host.CloseDetails(); e.Handled = true; return;
+                if (TrailerOpen) CloseTrailer(); else host.CloseDetails();
+                e.Handled = true;
+                return;
             case Key.Enter or Key.Space when combo is not null:
                 combo.IsDropDownOpen = true; e.Handled = true; return;
             case Key.Up or Key.Down:
@@ -439,7 +530,10 @@ sealed class EpisodeRow : ContentControl
     readonly Library lib;
     readonly Border card = new() { CornerRadius = new CornerRadius(10), Padding = new Thickness(10), BorderThickness = new Thickness(2) };
     readonly Grid playOverlay = new() { Visibility = Visibility.Collapsed, IsHitTestVisible = false };
+    readonly Button cast;
     bool pressed;
+
+    public bool MenuOpen => ContextMenu?.IsOpen == true || cast.ContextMenu?.IsOpen == true;
 
     public EpisodeRow(Item item, EpisodeMeta? meta, Library lib)
     {
@@ -477,8 +571,20 @@ sealed class EpisodeRow : ContentControl
 
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         var top = new DockPanel { LastChildFill = true };
+        // Play on TV, per episode (dim until the row is hovered or focused, like the Mac's CastButton).
+        Button? castButton = null;
+        castButton = Ui.Button(Ui.Icon(Ui.GTv, 13), "CircleButton", () => Menus.Popup(castButton!, m => Menus.FillPlayOnTV(m.Items, Item, lib)), "Play on TV");
+        castButton.Width = castButton.Height = 28;
+        castButton.Background = Brushes.Transparent;
+        castButton.Margin = new Thickness(8, -4, 0, -4);
+        castButton.Focusable = false;
+        System.Windows.Automation.AutomationProperties.SetName(castButton, "Play on TV");
+        cast = castButton;
+        DockPanel.SetDock(cast, Dock.Right);
+        top.Children.Add(cast);
         var dur = Ui.Text(item.InProgress ? Ui.Left(item) : Util.Duration(item.Probe.Duration), 13, color: Ui.Dim);
         dur.Margin = new Thickness(8, 0, 0, 0);
+        dur.VerticalAlignment = VerticalAlignment.Center;
         DockPanel.SetDock(dur, Dock.Right);
         top.Children.Add(dur);
         var nameRow = new StackPanel { Orientation = Orientation.Horizontal };
@@ -492,6 +598,14 @@ sealed class EpisodeRow : ContentControl
         }
         top.Children.Add(nameRow);
         text.Children.Add(top);
+        var aired = meta?.AiredText;
+        var rating = meta?.Rating is { } r && r > 0 ? Ui.Rating(r) : null;
+        if (aired is not null || rating is not null)
+        {
+            var when = Ui.Text(string.Join("     ", new[] { aired, rating }.Where(x => x is not null)), 12, color: Ui.Dim);
+            when.Margin = new Thickness(0, 4, 0, 0);
+            text.Children.Add(when);
+        }
         if (meta?.Overview is { Length: > 0 } o)
         {
             var ov = Ui.Text(o, 13, color: Ui.WhiteA(0.7), maxLines: 3);
@@ -518,6 +632,7 @@ sealed class EpisodeRow : ContentControl
         card.Background = Ui.WhiteA(on ? 0.06 : 0.02);
         card.BorderBrush = IsKeyboardFocused ? Ui.Accent : Brushes.Transparent;
         playOverlay.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        cast.Opacity = on ? 1 : 0.35;
     }
 
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)

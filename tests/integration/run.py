@@ -127,8 +127,8 @@ class Skip(Exception):
 
 
 class Suite:
-    def __init__(self, reel, fixtures, tv=None):
-        self.r, self.fx, self.tv = reel, fixtures, tv
+    def __init__(self, reel, fixtures, tv=None, command=None, env=None):
+        self.r, self.fx, self.tv, self.command, self.env = reel, fixtures, tv, command, env
         self.items = {os.path.basename(i["path"]): i for i in reel("library")["items"]}
 
     def path(self, name):
@@ -333,9 +333,159 @@ class Suite:
         until(lambda: not self.r("cast-status")["active"], 10, "cast still active")
 
 
+# ---------- the local API, checked against its contract (api/openapi.json) ----------
+
+SPEC = json.load(open(os.path.join(ROOT, "api", "openapi.json")))
+
+
+def validate(value, schema, where="response"):
+    """A small JSON Schema check (type, required, properties, items, enum, $ref): enough for this contract."""
+    if "$ref" in schema:
+        schema = SPEC["components"]["schemas"][schema["$ref"].split("/")[-1]]
+    t = schema.get("type")
+    ok = {"object": isinstance(value, dict), "array": isinstance(value, list), "string": isinstance(value, str),
+          "boolean": isinstance(value, bool), "integer": isinstance(value, int) and not isinstance(value, bool),
+          "number": isinstance(value, (int, float)) and not isinstance(value, bool)}.get(t, True)
+    assert ok, f"{where}: expected {t}, got {value!r}"
+    if "enum" in schema:
+        assert value in schema["enum"], f"{where}: {value!r} isn't one of {schema['enum']}"
+    if t == "object":
+        for k in schema.get("required", []):
+            assert k in value, f"{where}: missing {k}"
+        for k, v in value.items():
+            assert k in schema.get("properties", {}), f"{where}: {k} isn't in the contract"
+            validate(v, schema["properties"][k], f"{where}.{k}")
+    if t == "array":
+        for i, v in enumerate(value):
+            validate(v, schema["items"], f"{where}[{i}]")
+
+
+def response_schema(method, path):
+    r = SPEC["paths"][path][method.lower()]["responses"]["200"]
+    if "$ref" in r:
+        r = SPEC["components"]["responses"][r["$ref"].split("/")[-1]]
+    return r["content"]["application/json"]["schema"]
+
+
+class Command:
+    """The `reel` command: the Mac app binary itself, or reel-cli (shipped as reel.com on Windows)."""
+    def __init__(self, cmd, env):
+        self.cmd, self.env = cmd, env
+
+    def __call__(self, *args):
+        r = subprocess.run(self.cmd + list(args), env=self.env, capture_output=True, text=True, timeout=60)
+        return r.returncode, (r.stdout + r.stderr).strip()
+
+    def json(self, *args, path):
+        """A command the contract covers, with --json: the reply must match its schema."""
+        code, out = self(*args, "--json")
+        try:
+            body = json.loads(out)
+        except ValueError:
+            raise AssertionError(f"reel {' '.join(args)}: not JSON (exit {code}): {out}")
+        method = next(iter(SPEC["paths"][path]))
+        validate(body, response_schema(method, path), f"reel {' '.join(args)}")
+        return code, body
+
+    def raw(self, line):
+        """Sends one raw line to the control socket (macOS/Linux) and returns the decoded reply."""
+        import socket as so
+        s = so.socket(so.AF_UNIX, so.SOCK_STREAM)
+        s.settimeout(20)
+        s.connect(self.env["REEL_CONTROL"])
+        s.sendall(line)
+        out = b""
+        while not out.endswith(b"\n"):
+            d = s.recv(65536)
+            if not d:
+                break
+            out += d
+        s.close()
+        return json.loads(out)
+
+
+class ApiSuite(Suite):
+    reel_cmd = None
+
+    def need_api(self):
+        if not ApiSuite.reel_cmd:
+            raise Skip("the reel command didn't start")
+        return ApiSuite.reel_cmd
+
+    @test("reel command: help, off by default, then on when turned on")
+    def t_api_on(self):
+        cmd = Command(self.command, self.env)
+        code, out = cmd("help")
+        assert code == 0 and "reel play" in out, f"help: {code} {out}"
+        code, out = cmd("status")
+        assert code == 3 and "isn’t running" in out, f"answered while off: {code} {out}"
+        r = self.r("api", on=True)
+        assert r["running"], f"didn't start: {r}"
+        if not IS_WIN:
+            mode = os.stat(self.env["REEL_CONTROL"]).st_mode & 0o777
+            assert mode == 0o600, f"socket is {oct(mode)}, should be 0600 (only you)"
+        ApiSuite.reel_cmd = cmd
+
+    @test("reel command: status and library match the contract")
+    def t_api_read(self):
+        cmd = self.need_api()
+        code, st = cmd.json("status", path="/api/status")
+        assert code == 0 and st["version"] == SPEC["info"]["version"], st
+        code, out = cmd("status")
+        assert out == "Nothing is playing", out
+        code, lib = cmd.json("library", path="/api/library")
+        assert any("Dub Default Show" in t["name"] for t in lib["titles"]), lib
+
+    @test("reel command: play, open, search, pause answer as the contract says")
+    def t_api_actions(self):
+        cmd = self.need_api()
+        code, r = cmd.json("play", "no", "such", "film", "anywhere", path="/api/play")
+        assert code == 1 and r["ok"] is False and "Nothing called" in r["message"], r
+        code, r = cmd.json("open", "english", "film", path="/api/open")
+        assert code == 0 and r["ok"] and r["title"]["kind"] == "movie", r
+        code, out = cmd("search", "comedy")
+        assert code == 0 and "comedy" in out, out
+        code, out = cmd("pause")
+        assert code == 1 and out == "Nothing is playing", out
+
+    @test("reel command: bad arguments and bad requests are refused")
+    def t_api_guard(self):
+        cmd = self.need_api()
+        code, out = cmd("play", "--bogus")
+        assert code == 2 and "Unknown option" in out, f"{code} {out}"
+        code, out = cmd("status", "extra")
+        assert code == 2, f"{code} {out}"
+        if not IS_WIN:
+            r = cmd.raw(b"{not json\n")
+            assert r["status"] == 400 and r["body"]["ok"] is False, r
+            r = cmd.raw(b'{"method":"GET","path":"/api/nope"}\n')
+            assert r["status"] == 404, r
+            r = cmd.raw(b'{"method":"GET","path":"/api/play"}\n')
+            assert r["status"] == 405, r
+
+    @test("reel command: cast to the TV, see it in status, stop it")
+    def t_api_cast(self):
+        cmd = self.need_api()
+        self.need_tv()
+        self.r("tvs", addresses=[self.tv.address])
+        self.tv.post("/_reset"); self.tv.post("/_config", {"start_delay": 1})
+        code, tvs = cmd.json("tvs", path="/api/tvs")
+        assert any(t["name"] == "Fake TV" for t in tvs["tvs"]), tvs
+        code, r = cmd.json("cast", "english", "film", "--tv", "Fake TV", path="/api/cast")
+        assert code == 0 and r["ok"], r
+        until(lambda: (cmd.json("status", path="/api/status")[1].get("cast") or {}).get("state") == "PLAYING", 40,
+              lambda: f"never playing: {cmd('status')}")
+        code, out = cmd("status")
+        assert out.startswith("On Fake TV: English Film"), out
+        code, out = cmd("stop")
+        assert code == 0 and out == "Stopped", out
+        until(lambda: "cast" not in cmd.json("status", path="/api/status")[1], 15, "cast still in status")
+
+
 PLAYER = ["t_library", "t_play", "t_position", "t_pause", "t_next", "t_stop"]
 CAST = ["t_tvs", "t_cast_plays", "t_cast_controls", "t_cast_stop", "t_cast_anime", "t_cast_resume",
         "t_cast_remote_stop", "t_cast_watched", "t_cast_reject", "t_cast_unreachable", "t_cast_twice"]
+API = ["t_api_on", "t_api_read", "t_api_actions", "t_api_guard", "t_api_cast"]
 
 
 def display_asleep():
@@ -367,7 +517,7 @@ def main():
     import urllib.parse  # noqa: F401  (used in tests)
     ap = argparse.ArgumentParser()
     ap.add_argument("--reel", help="driver command (default: this platform's Reel)")
-    ap.add_argument("--only", choices=["player", "cast"])
+    ap.add_argument("--only", choices=["player", "cast", "api"])
     args = ap.parse_args()
 
     fixtures = os.path.join(ROOT, "tests", ".fixtures")
@@ -375,7 +525,8 @@ def main():
     subprocess.run(["bash", os.path.join(ROOT, "tests", "make-fixtures.sh"), fixtures], check=True, stdout=subprocess.DEVNULL)
     data = tempfile.mkdtemp(prefix="reel-it-")
     env = {**os.environ, "REEL_DATA": data, "REEL_DIRS": fixtures,
-           "REEL_PLAYER_ARGS": "--mpv-mute=yes" if IS_MAC else "--vo=null --ao=null --force-window=no"}
+           "REEL_PLAYER_ARGS": "--mpv-mute=yes" if IS_MAC else "--vo=null --ao=null --force-window=no",
+           "REEL_CONTROL": f"reel-it-{os.getpid()}" if IS_WIN else os.path.join(data, "c.sock")}
     if IS_MAC:
         env["REEL_WATCH_LATER"] = os.path.join(data, "watch_later")
     cmd = args.reel.split() if args.reel else default_reel()
@@ -385,10 +536,12 @@ def main():
     tv = FakeTV(free_port()) if hello.get("go2tv") and args.only != "player" else None
     print(f"Reel on {hello['platform']}, player {hello['player']}, go2tv {hello.get('go2tv') or 'not installed'}\n")
 
-    names = (PLAYER if args.only != "cast" else ["t_library"]) + (CAST if args.only != "player" else [])
+    only = args.only
+    names = ["t_library"] + (PLAYER[1:] if only in (None, "player") else []) + (CAST if only in (None, "cast") else []) + (API if only in (None, "api") else [])
     failed = skipped = 0
     try:
-        s = Suite(reel, fixtures, tv)
+        # The reel command: the same program without --driver.
+        s = ApiSuite(reel, fixtures, tv, [c for c in cmd if c != "--driver"], env)
         for n in names:
             f = getattr(s, n)
             t0 = time.time()

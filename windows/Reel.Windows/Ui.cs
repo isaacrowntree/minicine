@@ -35,6 +35,10 @@ static class Ui
         GRight = "", GVolume = "", GSubs = "", GWarn = "", GAuto = "", GDone = "",
         GWindow = "", GFile = "", GFolder = "";
 
+    // More glyphs, as escapes: Mute, TV, Open in new window, Contact, Video, New folder, Movies, Globe.
+    public const string GMute = "\uE74F", GTv = "\uE7F4", GLink = "\uE8A7", GPerson = "\uE77B", GVideo = "\uE714",
+        GFolderAdd = "\uE8F4", GFilm = "\uE8B2", GApi = "\uE774";
+
     public static T Freeze<T>(T f) where T : Freezable { f.Freeze(); return f; }
 
     // ---------- formatting ----------
@@ -140,17 +144,60 @@ static class Ui
         return g;
     }
 
-    /// "2025  ★ 7.0  1h 54m  [4K] [DOLBY VISION]"
-    public static WrapPanel MetaLine(Title t, double size = 13)
+    /// "2025  ★ 7.0  1h 54m  [4K] [DOLBY VISION]". In the details (`imdb`), the rating is an IMDb badge that opens the title there.
+    public static WrapPanel MetaLine(Title t, double size = 13, bool imdb = false)
     {
         var p = new WrapPanel { Orientation = Orientation.Horizontal };
         void Add(string s) => p.Children.Add(new TextBlock { Text = s, FontSize = size, Foreground = Dim, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center });
         if (t.DisplayYear is { } y) Add(y.ToString(CultureInfo.InvariantCulture));
-        if (t.Meta?.Rating is { } r && r > 0) Add(Rating(r));
+        if (t.Meta?.Rating is { } r && r > 0)
+        {
+            if (imdb && t.Meta.ImdbUrl is { } url)
+            {
+                var b = ImdbLink(r.ToString("0.0", CultureInfo.InvariantCulture), url, size);
+                b.Margin = new Thickness(0, 0, 10, 0);
+                p.Children.Add(b);
+            }
+            else Add(Rating(r));
+        }
         Add(t.Type == TitleType.Show ? Plural(t.Episodes.Count, "episode") : Util.Duration(t.Item.Probe.Duration));
         p.Children.Add(Badges(t.Item));
         return p;
     }
+
+    public static readonly Brush ImdbYellow = Freeze(new SolidColorBrush(Color.FromRgb(0xF5, 0xC5, 0x18)));
+
+    /// The small yellow "IMDb" tag.
+    public static Border ImdbTag() => new()
+    {
+        Background = ImdbYellow, CornerRadius = new CornerRadius(3), Padding = new Thickness(4, 0, 4, 1), VerticalAlignment = VerticalAlignment.Center,
+        Child = new TextBlock { Text = "IMDb", FontSize = 10, FontWeight = FontWeights.Black, Foreground = Brushes.Black },
+    };
+
+    /// "[IMDb] 7.8 ↗" (or any label after the tag), opening `url` in the browser.
+    public static Button ImdbLink(string label, string url, double size = 13)
+    {
+        var p = new StackPanel { Orientation = Orientation.Horizontal };
+        p.Children.Add(ImdbTag());
+        p.Children.Add(new TextBlock { Text = label, FontSize = size, Foreground = WhiteA(0.9), Margin = new Thickness(5, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center });
+        p.Children.Add(new TextBlock { Text = GLink, FontFamily = IconFont, FontSize = size - 4, Foreground = WhiteA(0.9), VerticalAlignment = VerticalAlignment.Center });
+        var b = Button(p, "PlainLink", () => OpenUrl(url), "Open on IMDb");
+        b.VerticalAlignment = VerticalAlignment.Center;
+        System.Windows.Automation.AutomationProperties.SetName(b, "Open on IMDb");
+        return b;
+    }
+
+    /// Opens a web page in the default browser.
+    public static void OpenUrl(string url)
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); }
+        catch (Exception e) { App.Log(e); }
+    }
+
+    /// Mixes two colours: `by` 0 is `a`, 1 is `b`.
+    public static Color Mix(Color a, Color b, double by) => Color.FromArgb(
+        (byte)Math.Round(a.A + (b.A - a.A) * by), (byte)Math.Round(a.R + (b.R - a.R) * by),
+        (byte)Math.Round(a.G + (b.G - a.G) * by), (byte)Math.Round(a.B + (b.B - a.B) * by));
 
     /// Fades an element's opacity.
     public static void Fade(UIElement e, double to, int ms = 180)

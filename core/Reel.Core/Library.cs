@@ -10,6 +10,8 @@ public sealed class Settings
     public bool AutoplayNext { get; set; } = true;
     public string? PlayerPath { get; set; }      // override: any mpv-compatible player (mpv, mpv.net)
     public List<string> TvAddresses { get; set; } = [];   // TVs added by address, for Play on TV (networks/VPNs that block discovery)
+    public bool BannerTrailers { get; set; } = true;      // the banner (and a title's page) fade into the muted trailer
+    public bool ApiEnabled { get; set; }                  // the local API (Api.cs); off until turned on in Settings
 }
 
 /// Scans folders, probes files, groups shows, fetches artwork, keeps watched/track state. Mirrors macos/Sources/Reel/Library.swift.
@@ -17,7 +19,7 @@ public sealed class Library
 {
     public static readonly HashSet<string> VideoExt = new(StringComparer.OrdinalIgnoreCase) { ".mkv", ".mp4", ".m4v", ".mov", ".avi", ".webm", ".ts", ".m2ts", ".wmv", ".flv" };
     const double MinSeconds = 30;
-    public const int MetaVersion = 5;
+    public const int MetaVersion = 6;
 
     sealed class CacheFile { public Dictionary<string, Probe> Probes { get; set; } = []; public Dictionary<string, Meta?> Meta { get; set; } = []; }
     sealed class StateFile
@@ -46,9 +48,14 @@ public sealed class Library
     public string? Toast { get; private set; }
     public Player Player { get; }
     public Casting Casting { get; }
+    /// The local API (api/openapi.json), when turned on in Settings.
+    public ApiServer Api { get; }
 
     /// Raised (on the UI thread, if there was one when the library was created) whenever anything visible changes.
     public event Action? Changed;
+    /// Asks the UI to show something (from a reel:// link or the local API): ("open", title id) or ("search", text).
+    public event Action<string, string>? Command;
+    internal void SendCommand(string kind, string arg) => Post(() => Command?.Invoke(kind, arg));
     /// Raised when the player window closes, so the UI can bring itself forward.
     public event Action? PlayerClosed;
 
@@ -62,13 +69,18 @@ public sealed class Library
         state = Load<StateFile>(Paths.State) ?? new();
         Player = new Player(this);
         Casting = new Casting(this);
+        Api = new ApiServer(this);
     }
+
+    /// Turns the local API on or off (and saves it).
+    public void SetApiEnabled(bool on) { Settings.ApiEnabled = on; SaveSettings(); Api.Apply(); Notify(); }
 
     public async Task StartAsync()
     {
         await ScanAsync();
         StartWatching();
         Player.Reattach();
+        Api.Apply();
     }
 
     internal void Post(Action a) { if (ui is null) a(); else ui.Post(_ => a(), null); }
@@ -291,24 +303,69 @@ public sealed class Library
             .OrderByDescending(t => t.Played ?? DateTime.MinValue).ToList();
         var recent = all.Where(t => t.Type != TitleType.Video).OrderByDescending(t => t.Added).ToList();
         var fancy = recent.Where(t => t.Item.Fancy).ToList();
-        return new List<(string, IReadOnlyList<Title>)>
+        var rows = new List<(string Name, IReadOnlyList<Title> Titles)>
         {
             ("Continue watching", cont), ("Recently added", recent.Take(20).ToList()),
             ("Shows", recent.Where(t => t.Type == TitleType.Show).ToList()), ("Movies", recent.Where(t => t.Type == TitleType.Movie).ToList()),
             ("4K & HDR", fancy.Count >= 2 ? fancy : []),
-            ("Other videos", all.Where(t => t.Type == TitleType.Video).OrderByDescending(t => t.Added).ToList()),
-        }.Where(r => r.Item2.Count > 0).ToList();
+        };
+        rows.AddRange(GenreRows(recent, 5));
+        rows.Add(("Other videos", all.Where(t => t.Type == TitleType.Video).OrderByDescending(t => t.Added).ToList()));
+        return rows.Where(r => r.Titles.Count > 0).ToList();
     }
 
     public Title? Hero() =>
         HomeRows().FirstOrDefault(r => r.Name == "Continue watching").Titles?.FirstOrDefault()
         ?? Titles.Where(t => t.Type != TitleType.Video).OrderByDescending(t => t.Added).FirstOrDefault() ?? Titles.FirstOrDefault();
 
+    /// Rows by genre (from Cinemeta), most titles first, best rated first within each. A genre needs two titles, and
+    /// one that every title shares tells you nothing.
+    public static IReadOnlyList<(string Name, IReadOnlyList<Title> Titles)> GenreRows(IReadOnlyList<Title> list, int max) =>
+        list.SelectMany(t => (t.Meta?.Genres ?? []).Select(g => (g, t)))
+            .GroupBy(x => x.g, x => x.t)
+            .Where(g => g.Count() >= 2 && g.Count() < list.Count)
+            .OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal)
+            .Take(max)
+            .Select(g => (g.Key, (IReadOnlyList<Title>)g.OrderByDescending(t => t.Meta?.Rating ?? 0).ToList()))
+            .ToList();
+
+    /// The Movies / Shows / Other videos pages: genre rows when there are enough titles for them to help (at least six),
+    /// then everything as a grid. `Grid` marks the last section.
+    public IReadOnlyList<(string Name, IReadOnlyList<Title> Titles, bool Grid)> TabRows(TitleType type)
+    {
+        var list = Titles.Where(t => t.Type == type).OrderByDescending(t => t.Added).ToList();
+        var genres = list.Count >= 6 ? GenreRows(list, 8) : [];
+        var label = type switch { TitleType.Movie => "Movies", TitleType.Show => "Shows", _ => "Other videos" };
+        return [.. genres.Select(g => (g.Name, g.Titles, false)), (genres.Count == 0 ? label : $"All {label.ToLowerInvariant()}", list, true)];
+    }
+
+    /// Search matches titles, file names, genres, cast, directors and writers.
     public IReadOnlyList<Title> Search(string q)
     {
         q = q.ToLowerInvariant();
-        return Titles.Where(t => $"{t.Name} {t.Meta?.Name} {(t.Type == TitleType.Show ? "" : System.IO.Path.GetFileName(t.Item.Path))}".ToLowerInvariant().Contains(q)).ToList();
+        return Titles.Where(t => string.Join(" ", new[] { t.Name, t.Meta?.Name ?? "", t.Type == TitleType.Show ? "" : System.IO.Path.GetFileName(t.Item.Path) }
+                .Concat(t.Meta?.Genres ?? []).Concat(t.Meta?.Cast ?? []).Concat(t.Meta?.Director ?? []).Concat(t.Meta?.Writer ?? []))
+            .ToLowerInvariant().Contains(q)).ToList();
     }
+
+    /// The title a spoken or typed name means ("pioneer one", "metropolis"): exact, then prefix, then contains, then
+    /// most words in common. Used by reel:// links and the local API.
+    public Title? FindTitle(string text)
+    {
+        var q = Util.Normalize(text);
+        if (q.Length == 0) return null;
+        string[] Names(Title t) => [Util.Normalize(t.DisplayTitle), Util.Normalize(t.Name)];
+        return Titles.FirstOrDefault(t => Names(t).Contains(q))
+            ?? Titles.FirstOrDefault(t => Names(t).Any(n => n.StartsWith(q, StringComparison.Ordinal)))
+            ?? Titles.FirstOrDefault(t => Names(t).Any(n => n.Contains(q, StringComparison.Ordinal)))
+            ?? Titles.Select(t => (t, n: Names(t).Max(n => n.Split(' ').Intersect(q.Split(' ')).Count())))
+                // At least half the words said must match: "no such film" isn't "English Film".
+                .Where(x => x.n > 0 && x.n * 2 >= q.Split(' ').Distinct().Count()).OrderByDescending(x => x.n).Select(x => x.t).FirstOrDefault();
+    }
+
+    /// What "continue watching" means: the most recently played film in progress or show not finished.
+    public Title? ContinueTitle => Titles.Where(t => t.Item.InProgress || (t.Type == TitleType.Show && t.Played is not null && !t.Item.Watched))
+        .OrderByDescending(t => t.Played ?? DateTime.MinValue).FirstOrDefault();
 
     // ---------- actions ----------
 
@@ -567,6 +624,9 @@ public sealed class Library
             ? v.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => Util.Text(x.GetString()!)).ToList() : null;
         static int? Num(JsonElement e, string k) => e.TryGetProperty(k, out var v)
             ? v.ValueKind == JsonValueKind.Number ? v.GetInt32() : int.TryParse(v.GetString(), out var n) ? n : null : null;
+        static string? T(JsonElement e, string k) => S(e, k).Trim() is { Length: > 0 } t ? t : null;
+        static List<string>? Ids(JsonElement e, string k, string field) => e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Array
+            ? v.EnumerateArray().Select(x => S(x, field)).Where(x => x.Length > 0).ToList() is { Count: > 0 } l ? l : null : null;
         List<EpisodeMeta>? eps = null;
         if (series && d.TryGetProperty("videos", out var videos))
             eps = videos.EnumerateArray().Select(v =>
@@ -574,7 +634,10 @@ public sealed class Library
                 var s = Num(v, "season"); var e = Num(v, "episode") ?? Num(v, "number");
                 if (s is null or 0 || e is null) return null;
                 var ov = (S(v, "overview") is { Length: > 0 } o ? o : S(v, "description")).Trim();
-                return new EpisodeMeta(s.Value, e.Value, (S(v, "name") is { Length: > 0 } nm ? nm : S(v, "title")).Trim(), ov.Length > 0 ? ov : null, S(v, "thumbnail") is { Length: > 0 } th ? th : null);
+                var aired = S(v, "firstAired") is { Length: > 0 } fa ? fa : S(v, "released") is { Length: > 0 } rl ? rl : null;
+                double? rating = v.TryGetProperty("rating", out var rv) ? rv.ValueKind == JsonValueKind.Number ? rv.GetDouble()
+                    : double.TryParse(rv.ValueKind == JsonValueKind.String ? rv.GetString() : null, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var r) ? r : null : null;
+                return new EpisodeMeta(s.Value, e.Value, (S(v, "name") is { Length: > 0 } nm ? nm : S(v, "title")).Trim(), ov.Length > 0 ? ov : null, S(v, "thumbnail") is { Length: > 0 } th ? th : null, aired, rating);
             }).Where(x => x is not null).Select(x => x!).ToList();
         return new Meta
         {
@@ -582,6 +645,9 @@ public sealed class Library
             Overview = S(d, "description") is { Length: > 0 } desc ? desc : null,
             Rating = double.TryParse(S(d, "imdbRating"), System.Globalization.CultureInfo.InvariantCulture, out var rt) ? rt : null,
             Genres = L(d, "genres") ?? L(d, "genre"), Cast = L(d, "cast"), Director = L(d, "director"), Episodes = eps, Version = MetaVersion,
+            Writer = L(d, "writer")?.Where(w => w.Length > 0).ToList() is { Count: > 0 } wr ? wr : null,
+            Country = T(d, "country"), Awards = T(d, "awards"), Status = T(d, "status"), Runtime = T(d, "runtime"), Released = T(d, "released"),
+            Trailers = Ids(d, "trailers", "source") ?? Ids(d, "trailerStreams", "ytId"),
             Backdrop = await SaveImage($"https://images.metahub.space/background/large/{imdb}/img", $"{name}-b.jpg"),
             Poster = await SaveImage($"https://images.metahub.space/poster/medium/{imdb}/img", $"{name}-p.jpg"),
             Logo = await SaveImage($"https://images.metahub.space/logo/medium/{imdb}/img", $"{name}-l.png"),

@@ -22,5 +22,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\core\Reel.Core\Reel.Core.csproj" />
     <Resource Include="Assets\Reel.ico" />
+    <!-- Trailers and recaps (YouTube embeds). Created lazily; without the WebView2 runtime trailers are just not shown. -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
   </ItemGroup>
 </Project>

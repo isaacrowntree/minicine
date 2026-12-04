@@ -81,7 +81,11 @@ public enum Kind { Movie, Episode, Video }
 
 public sealed record Parsed(string Title, int? Year = null, int? Season = null, int? Episode = null, Kind Kind = Kind.Video);
 
-public sealed record EpisodeMeta(int Season, int Episode, string Name, string? Overview, string? Still);
+public sealed record EpisodeMeta(int Season, int Episode, string Name, string? Overview, string? Still, string? Aired = null, double? Rating = null)
+{
+    /// "13 Sep 2024".
+    [JsonIgnore] public string? AiredText => Util.FormatAirDate(Aired);
+}
 
 public sealed record Meta
 {
@@ -92,6 +96,13 @@ public sealed record Meta
     public List<string>? Genres { get; init; }
     public List<string>? Cast { get; init; }
     public List<string>? Director { get; init; }
+    public List<string>? Writer { get; init; }
+    public string? Country { get; init; }
+    public string? Awards { get; init; }
+    public string? Status { get; init; }     // shows: "Continuing", "Ended"
+    public string? Runtime { get; init; }    // "24 min"
+    public string? Released { get; init; }   // ISO date of first release
+    public List<string>? Trailers { get; init; }   // YouTube video IDs, best first
     public List<EpisodeMeta>? Episodes { get; init; }
     public string? ImdbId { get; init; }
     public string? Backdrop { get; init; }   // file name in Paths.Art
@@ -101,6 +112,8 @@ public sealed record Meta
 
     public EpisodeMeta? EpisodeFor(int? season, int? episode) => Episodes?.FirstOrDefault(e => e.Season == (season ?? 1) && e.Episode == episode);
     [JsonIgnore] public string? BackdropPath => Backdrop is null ? null : Path.Combine(Paths.Art, Backdrop);
+    [JsonIgnore] public string? ImdbUrl => ImdbId is { Length: > 0 } id ? $"https://www.imdb.com/title/{id}/" : null;
+    [JsonIgnore] public string? ReleasedText => Util.FormatAirDate(Released);
     [JsonIgnore] public string? LogoPath => Logo is null ? null : Path.Combine(Paths.Art, Logo);
 }
 
@@ -173,6 +186,10 @@ public static class Util
 {
     /// Cinemeta text sometimes arrives HTML-escaped ("O&apos;Dea").
     public static string Text(string s) => s.Contains('&') ? System.Net.WebUtility.HtmlDecode(s) : s;
+    /// "13 Sep 2024" from an ISO date ("2024-09-13T00:00:00.000Z").
+    public static string? FormatAirDate(string? iso) =>
+        iso is { Length: >= 10 } && DateTime.TryParseExact(iso[..10], "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d)
+            ? d.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture) : null;
     public static string Md5(string s) => Convert.ToHexStringLower(MD5.HashData(Encoding.UTF8.GetBytes(s)));
     public static string Normalize(string s) => System.Text.RegularExpressions.Regex.Replace(s.ToLowerInvariant(), "[^a-z0-9]+", " ").Trim();
     public static string Duration(double sec)

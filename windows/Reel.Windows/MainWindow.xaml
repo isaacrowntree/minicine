@@ -8,13 +8,14 @@
         FontFamily="{StaticResource UiFont}" FontSize="13"
         UseLayoutRounding="True" SnapsToDevicePixels="True">
     <Grid x:Name="Root">
+        <!-- A film's backdrop behind the empty screens (BackdropView). -->
+        <ContentControl x:Name="BackdropHost" Focusable="False" IsTabStop="False" />
         <!-- The page: hero + rows. All arrow-key movement between cards is done in code (MainWindow.Move). -->
         <local:SmoothScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
             <StackPanel x:Name="Page" KeyboardNavigation.DirectionalNavigation="None" Margin="0,0,0,60">
                 <ContentControl x:Name="HeroHost" Focusable="False" IsTabStop="False" />
-                <TextBlock x:Name="EmptyText" Foreground="{StaticResource DimBrush}" FontSize="14" TextAlignment="Center"
-                           TextWrapping="Wrap" HorizontalAlignment="Center" MaxWidth="640" Visibility="Collapsed" />
-                <ContentControl x:Name="EmptyAction" HorizontalAlignment="Center" Margin="0,18,0,0" Focusable="False" IsTabStop="False" Visibility="Collapsed" />
+                <!-- No folders, no videos, no results: Placeholders.EmptyMessage. -->
+                <ContentControl x:Name="EmptyHost" Focusable="False" IsTabStop="False" HorizontalAlignment="Center" />
                 <StackPanel x:Name="RowsPanel" />
             </StackPanel>
         </local:SmoothScrollViewer>

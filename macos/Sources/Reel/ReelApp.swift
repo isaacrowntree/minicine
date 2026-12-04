@@ -6,6 +6,7 @@ struct ReelApp: App {
     @State private var lib = Shared.library
 
     init() {
+        ReelCommand.runIfAsked()   // `reel play …`: answers and exits, no window
         Diagnostics.dumpTracksIfAsked()
         DetailRenderer.runIfAsked()
         DetailRenderer.renderHomeIfAsked()
@@ -13,6 +14,7 @@ struct ReelApp: App {
         Demo.startIfAsked()
         CastTest.runIfAsked()
         Driver.runIfAsked()
+        ApiServer.shared.apply()   // the local API, if turned on in Settings
     }
 
     var body: some Scene {
@@ -66,6 +68,7 @@ struct SettingsView: View {
                 Text("Reel looks inside subfolders too. Removing a folder from Reel doesn't delete anything.")
             }
             TVSettings()
+            LocalAPISettings()
             Section("Playback") {
                 Toggle("Play the next episode automatically", isOn: $autoplayNext)
                 Toggle(isOn: $bannerTrailers) {
@@ -80,12 +83,39 @@ struct SettingsView: View {
                 }
             }
             Section {
-                Text("Anime defaults to Japanese audio with full English subtitles. Change the tracks on any title (or in IINA while it plays) and Reel uses that choice for every file with the same track pattern. Artwork comes from Cinemeta (titles only are looked up).")
+                Text("Anime defaults to Japanese audio with full English subtitles. Change the tracks on any title (or in IINA while it plays) and Reel uses that choice for every file with the same track pattern. Artwork comes from Cinemeta and cast photos from IMDb: only titles and people's names are looked up, never files.")
                     .font(.callout).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
         .frame(width: 560, height: 720)
+    }
+}
+
+/// The `reel` command (api/openapi.json): off until turned on here.
+struct LocalAPISettings: View {
+    @State private var api = ApiServer.shared
+    @State private var installNote: String?
+    var body: some View {
+        Section {
+            Toggle(isOn: Binding(get: { api.enabled }, set: { api.enabled = $0 })) {
+                Text("Allow the reel command")
+                Text("Scripts, launchers, voice tools and AI assistants on this Mac can play, pause, search and cast with the reel command. Nothing outside this Mac can reach it.")
+            }
+            if api.enabled {
+                Text("reel play pioneer one\nreel continue\nreel cast metropolis --tv \"Living room\"")
+                    .font(.system(size: 12, design: .monospaced)).foregroundStyle(.secondary).textSelection(.enabled)
+                if let e = api.error { Text(e).foregroundStyle(.red).font(.callout) }
+                HStack {
+                    if !ReelCommand.installed || installNote != nil {
+                        Button("Install the reel Command") { installNote = ReelCommand.install() }
+                    }
+                    if let n = installNote { Text(n).font(.callout).foregroundStyle(.secondary) }
+                    Spacer()
+                    Link("Command reference", destination: URL(string: "https://github.com/isaacrowntree/reel/blob/master/api/README.md")!)
+                }
+            }
+        } header: { Text("Control from other apps") }
     }
 }
 

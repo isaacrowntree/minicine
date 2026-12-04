@@ -20,9 +20,25 @@ public partial class App : Application
         if (SynchronizationContext.Current is not DispatcherSynchronizationContext)
             SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher));
 
+        // Already running: hand it the link (or just bring it forward) and leave.
+        var link = Instance.LinkIn(e.Args);
+        if (!Instance.Claim())
+        {
+            Instance.Forward(link);
+            Shutdown();
+            return;
+        }
+        Instance.RegisterScheme();
+
         var window = new MainWindow();
         MainWindow = window;
+        Instance.Listen(l => Dispatcher.InvokeAsync(async () =>
+        {
+            if (l.Length == 0) Chrome.BringToFront(window);
+            else await window.HandleLink(l);
+        }));
         window.Show();
+        if (link is not null) _ = window.HandleLink(link);
     }
 
     void OnUiException(object sender, DispatcherUnhandledExceptionEventArgs e)

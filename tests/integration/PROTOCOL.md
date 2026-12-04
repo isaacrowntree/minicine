@@ -33,4 +33,5 @@ screen, such as `--vo=null --ao=null` or `--mpv-mute=yes`), `REEL_WATCH_LATER` (
 | `cast-status` | | `active`, `phase` (`preparing`, `waiting`, `started`), `state`, `transportStatus`, `position`, `duration`, `note`, `transcoding`, `line` (the bar's text) |
 | `cast-pause` / `cast-skip` / `cast-stop` | `forward` (skip) | |
 | `toasts` | | `toasts`: every message shown since start |
+| `api` | `on` | turns the local API on or off (port from `REEL_API_PORT`); `running`, `port`, `error` |
 | `quit` | | stops any cast and exits |

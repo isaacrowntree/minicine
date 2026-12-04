@@ -22,6 +22,10 @@ sealed class SettingsWindow : Window
     readonly Button tvAdd;
     readonly TextBlock tvFooter = Ui.Text("", 12, color: Ui.Dim, wrap: true);
     string tvShown = "";
+    readonly StackPanel commandDetails = new();
+    readonly TextBlock commandError = Ui.Text("", 12, color: Ui.Warn, wrap: true);
+    readonly TextBlock commandResult = Ui.Text("", 12, color: Ui.Dim, wrap: true);
+    readonly Button installCommand;
 
     public SettingsWindow(Library lib)
     {
@@ -84,6 +88,9 @@ sealed class SettingsWindow : Window
         var autoplay = new CheckBox { Content = "Play the next episode automatically", IsChecked = lib.Settings.AutoplayNext };
         autoplay.Click += (_, _) => { lib.Settings.AutoplayNext = autoplay.IsChecked == true; lib.SaveSettings(); };
         root.Children.Add(autoplay);
+        var trailers = new CheckBox { Content = "Play trailers in the banner", IsChecked = lib.Settings.BannerTrailers, Margin = new Thickness(0, 10, 0, 0) };
+        trailers.Click += (_, _) => { lib.Settings.BannerTrailers = trailers.IsChecked == true; lib.SaveSettings(); };
+        root.Children.Add(trailers);
         var patternRow = new DockPanel { Margin = new Thickness(0, 14, 0, 0) };
         forget = Ui.Button("Forget all", null, () => { lib.ForgetTrackRules(); UpdateButtons(); });
         DockPanel.SetDock(forget, Dock.Right);
@@ -110,6 +117,46 @@ sealed class SettingsWindow : Window
         pathRow.Children.Add(playerPath);
         root.Children.Add(pathRow);
 
+        // Control from other apps: the reel command, over a private named pipe (off until turned on).
+        root.Children.Add(Header("Control from other apps"));
+        var allow = new CheckBox { Content = "Allow the reel command", IsChecked = lib.Settings.ApiEnabled };
+        allow.Click += (_, _) => { lib.SetApiEnabled(allow.IsChecked == true); UpdateCommand(); };
+        root.Children.Add(allow);
+        var about = Ui.Text("Scripts, launchers, voice tools and AI assistants on this computer can play, pause, search and cast with the reel command. " +
+                            "Nothing outside this computer can reach it.", 12, color: Ui.Dim, wrap: true);
+        about.Margin = new Thickness(0, 8, 0, 0);
+        root.Children.Add(about);
+        commandDetails.Margin = new Thickness(0, 10, 0, 0);
+        var example = new Border
+        {
+            Background = Ui.WhiteA(0.06), CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 6, 10, 6), HorizontalAlignment = HorizontalAlignment.Left,
+            Child = new TextBox
+            {
+                Text = "reel play \"pioneer one\"", IsReadOnly = true, BorderThickness = new Thickness(0), Background = System.Windows.Media.Brushes.Transparent,
+                Foreground = Ui.White, FontFamily = new System.Windows.Media.FontFamily("Cascadia Mono, Consolas"), FontSize = 12.5, Padding = new Thickness(0),
+            },
+        };
+        commandDetails.Children.Add(example);
+        commandError.Margin = new Thickness(0, 8, 0, 0);
+        commandDetails.Children.Add(commandError);
+        var commandRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
+        installCommand = Ui.Button("Add reel to PATH", null, () =>
+        {
+            commandResult.Text = ReelCommand.Install();
+            commandResult.Visibility = Visibility.Visible;
+            UpdateCommand();
+        });
+        installCommand.Margin = new Thickness(0, 0, 14, 0);
+        commandRow.Children.Add(installCommand);
+        var reference = Ui.Button("Command reference", "LinkButton", () => Ui.OpenUrl("https://github.com/isaacrowntree/reel/blob/master/api/README.md"));
+        reference.VerticalAlignment = VerticalAlignment.Center;
+        commandRow.Children.Add(reference);
+        commandDetails.Children.Add(commandRow);
+        commandResult.Margin = new Thickness(0, 8, 0, 0);
+        commandResult.Visibility = Visibility.Collapsed;
+        commandDetails.Children.Add(commandResult);
+        root.Children.Add(commandDetails);
+
         var note = Ui.Text("Anime defaults to Japanese audio with full English subtitles. Change the tracks on any title (or in the player while it plays) " +
                            "and Reel uses that choice for every file with the same track pattern. Artwork comes from Cinemeta (only titles are looked up). " +
                            $"Reel keeps its data in {Paths.Data}.", 12, color: Ui.Dim, wrap: true);
@@ -118,14 +165,14 @@ sealed class SettingsWindow : Window
 
         root.Children.Add(Header("About Reel"));
         var version = typeof(SettingsWindow).Assembly.GetName().Version?.ToString(3) ?? "1.0";
-        var about = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Ui.Dim, FontSize = 12.5, LineHeight = 19 };
-        about.Inlines.Add(new System.Windows.Documents.Run($"Reel {version}, by Isaac Rowntree at ") { Foreground = Ui.White });
-        about.Inlines.Add(Link("Zack Design", "https://zackdesign.biz"));
-        about.Inlines.Add(new System.Windows.Documents.Run(". MIT licensed. ") { Foreground = Ui.White });
-        about.Inlines.Add(Link("Source on GitHub", "https://github.com/isaacrowntree/reel"));
-        about.Inlines.Add(new System.Windows.Documents.Run(" · "));
-        about.Inlines.Add(Link("Report a problem", "https://github.com/isaacrowntree/reel/issues"));
-        root.Children.Add(about);
+        var aboutText = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Ui.Dim, FontSize = 12.5, LineHeight = 19 };
+        aboutText.Inlines.Add(new System.Windows.Documents.Run($"Reel {version}, by Isaac Rowntree at ") { Foreground = Ui.White });
+        aboutText.Inlines.Add(Link("Zack Design", "https://zackdesign.biz"));
+        aboutText.Inlines.Add(new System.Windows.Documents.Run(". MIT licensed. ") { Foreground = Ui.White });
+        aboutText.Inlines.Add(Link("Source on GitHub", "https://github.com/isaacrowntree/reel"));
+        aboutText.Inlines.Add(new System.Windows.Documents.Run(" · "));
+        aboutText.Inlines.Add(Link("Report a problem", "https://github.com/isaacrowntree/reel/issues"));
+        root.Children.Add(aboutText);
 
         // Tall content scrolls rather than running off a small screen.
         Content = new ScrollViewer { Content = root, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
@@ -133,9 +180,11 @@ sealed class SettingsWindow : Window
         FillFolders();
         UpdateButtons();
         FillTvs();
+        UpdateCommand();
         tvAdd.IsEnabled = false;
         lib.Changed += FillTvs;
-        Closed += (_, _) => lib.Changed -= FillTvs;
+        lib.Changed += UpdateCommand;
+        Closed += (_, _) => { lib.Changed -= FillTvs; lib.Changed -= UpdateCommand; };
         lib.Casting.Search();
     }
 
@@ -258,6 +307,15 @@ sealed class SettingsWindow : Window
         t.Margin = new Thickness(10, 0, 0, 0);
         p.Children.Add(t);
         return p;
+    }
+
+    /// The reel command's details show only while it is allowed.
+    void UpdateCommand()
+    {
+        commandDetails.Visibility = lib.Settings.ApiEnabled ? Visibility.Visible : Visibility.Collapsed;
+        commandError.Text = lib.Api.Error ?? "";
+        commandError.Visibility = lib.Api.Error is null ? Visibility.Collapsed : Visibility.Visible;
+        installCommand.Visibility = ReelCommand.Installed ? Visibility.Collapsed : Visibility.Visible;
     }
 
     void AddTv()

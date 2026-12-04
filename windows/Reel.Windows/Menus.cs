@@ -64,16 +64,22 @@ static class Menus
     /// "Play on TV ▸": the TVs found (click one to play this item there), stop, search again, add one by address.
     public static MenuItem PlayOnTV(Item item, Library lib)
     {
+        var m = new MenuItem { Header = "Play on TV" };
+        FillPlayOnTV(m.Items, item, lib);
+        return m;
+    }
+
+    /// The TVs and Play on TV actions, into a submenu or a menu of their own (the TV button on an episode row).
+    public static void FillPlayOnTV(ItemCollection items, Item item, Library lib)
+    {
         var c = lib.Casting;
         c.Search();      // refresh the list if the last look was a while ago
-        var m = new MenuItem { Header = "Play on TV" };
-        if (c.Devices.Count == 0) m.Items.Add(new MenuItem { Header = c.Searching ? "Looking for TVs…" : "No TVs found", IsEnabled = false });
-        foreach (var tv in c.Devices) m.Items.Add(Entry(tv.Name, () => CastTo(item, tv, lib)));
-        m.Items.Add(new Separator());
-        if (c.Current is { } s) m.Items.Add(Entry($"Stop Playing on {s.Tv.Name}", c.Stop));
-        m.Items.Add(Entry("Look for TVs Again", () => c.Search(force: true)));
-        m.Items.Add(Entry("Add a TV by Address…", () => (Application.Current.MainWindow as MainWindow)?.OpenSettings()));
-        return m;
+        if (c.Devices.Count == 0) items.Add(new MenuItem { Header = c.Searching ? "Looking for TVs…" : "No TVs found", IsEnabled = false });
+        foreach (var tv in c.Devices) items.Add(Entry(tv.Name, () => CastTo(item, tv, lib)));
+        items.Add(new Separator());
+        if (c.Current is { } s) items.Add(Entry($"Stop Playing on {s.Tv.Name}", c.Stop));
+        items.Add(Entry("Look for TVs Again", () => c.Search(force: true)));
+        items.Add(Entry("Add a TV by Address…", () => (Application.Current.MainWindow as MainWindow)?.OpenSettings()));
     }
 
     static void CastTo(Item item, TVDevice tv, Library lib)

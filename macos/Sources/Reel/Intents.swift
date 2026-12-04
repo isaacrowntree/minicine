@@ -33,8 +33,10 @@ extension Library {
         if let t = titles.first(where: { names($0).contains { $0.hasPrefix(q) } }) { return t }
         if let t = titles.first(where: { names($0).contains { $0.contains(q) } }) { return t }
         let words = Set(q.split(separator: " "))
-        return titles.map { t in (t, names(t).map { Set($0.split(separator: " ")).intersection(words).count }.max() ?? 0) }
-            .filter { $0.1 > 0 }.max { $0.1 < $1.1 }?.0
+        func shared(_ t: Title) -> Int { names(t).map { Set($0.split(separator: " ")).intersection(words).count }.max() ?? 0 }
+        let scored: [(Title, Int)] = titles.map { ($0, shared($0)) }
+        // At least half the words said must match: "no such film" isn't "English Film".
+        return scored.filter { $0.1 > 0 && $0.1 * 2 >= words.count }.max { $0.1 < $1.1 }?.0
     }
 
     /// What "continue watching" means: the most recently played thing that isn't finished.
