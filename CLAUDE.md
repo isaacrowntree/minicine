@@ -31,4 +31,5 @@ Build: `macos/build.sh install` (XcodeGen → xcodebuild, which extracts the App
 - Recaps: `Videos.swift`, yt-dlp `ytsearch10:` for "<show> season N-1 recap" / "season N trailer"; the user picks, it plays in the banner.
 - Right-click: play / from start / mark watched / Show in Finder / Move to Trash (whole release folder if it holds no other videos).
 - Keyboard: arrows move between cards, Return plays, Space or `i` opens, `/` searches, Esc closes. ⌘R rescans.
+- Docs site (`docs/`, GitHub Pages at isaacrowntree.com/reel/): Cloudflare caches `style.css`/`site.js` for a year, so run `tools/stamp-docs.sh` after editing them (links them as `?v=<hash>`); otherwise visitors get the new page with old styles.
 - Git history has the earlier Bun + web UI version (`server.ts`, `public/index.html`).
