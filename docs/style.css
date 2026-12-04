@@ -93,27 +93,44 @@ h3 { font-size: 21px; font-weight: 760; font-stretch: 85%; line-height: 1.15; le
 .badges li { font-size: 12px; font-weight: 800; letter-spacing: 0.04em; padding: 3px 8px; border-radius: 4px; border: 1px solid rgba(255, 255, 255, 0.28); color: #e9e9ee; text-transform: uppercase; }
 .badges li.hdr { border-color: var(--gold); color: var(--gold); }
 
-/* Feature sections */
-.feature { padding: 110px 0; }
-.feature__grid { display: grid; grid-template-columns: 0.9fr 1.1fr; gap: 64px; align-items: center; }
-.feature__grid--flip { grid-template-columns: 1fr 1fr; }
-.feature__text p { color: #c9c9d0; }
-.feature__text h2 { margin-bottom: 22px; }
-.feature__text p { max-width: 54ch; }
-.feature__text .aside { color: var(--dim); font-size: 15px; }
+/* Sections: one rhythm for all of them. A header, then the thing itself. */
+.section { padding: clamp(80px, 11vw, 140px) 0; border-top: 1px solid var(--line); }
+.section--alt { background: linear-gradient(180deg, #08080a, #000); }
+.section__head { text-align: center; margin: 0 auto clamp(48px, 6vw, 80px); max-width: 900px; }
+.section__head h2 { margin: 0; }
+.section__head p { color: var(--dim); font-size: 18px; margin: 16px auto 0; max-width: 44ch; }
+.section__head--left { text-align: left; margin: 0; max-width: 520px; }
+.section__head--left p { margin-left: 0; }
+.split { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: clamp(40px, 6vw, 80px); align-items: center; }
+@media (max-width: 900px) { .split { grid-template-columns: minmax(0, 1fr); } .terminal code { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; } }
 
-@media (max-width: 900px) { .feature__grid, .feature__grid--flip { grid-template-columns: 1fr; gap: 36px; } .feature { padding: 70px 0; } }
+/* Icons */
+.ic { width: 22px; height: 22px; flex: none; fill: none; stroke: var(--gold); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 
-/* What it does: three parts, like a programme. A name on the left, its items on the right. */
-.programme { padding: 40px 0 70px; }
-.section-title { text-align: center; margin: 0 auto 64px; max-width: 16ch; }
-.act { display: grid; grid-template-columns: 220px 1fr; gap: 40px; padding: 40px 0; border-top: 1px solid var(--line); }
-.act__name { font-size: clamp(30px, 3.4vw, 42px); font-weight: 820; font-stretch: 72%; color: var(--gold); line-height: 1; }
-.act__list { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 30px 44px; }
-.act__list dt { font-weight: 720; font-size: 18px; margin-bottom: 6px; }
-.act__list dd { margin: 0; color: #b4b4bc; font-size: 15.5px; max-width: 46ch; }
-@media (max-width: 900px) { .act { grid-template-columns: 1fr; gap: 22px; } }
-@media (max-width: 640px) { .act__list { grid-template-columns: 1fr; } }
+/* Feature lists: three columns, an icon per line */
+.fcols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(28px, 4vw, 56px); }
+.fcol h3 { font-size: 30px; font-weight: 820; font-stretch: 72%; color: var(--text); padding-bottom: 16px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
+.fcol ul { list-style: none; margin: 0; padding: 0; }
+.fcol li { display: flex; gap: 14px; align-items: flex-start; padding: 14px 0; }
+.fcol li .ic { margin-top: 2px; }
+.fcol b { display: block; font-weight: 680; font-size: 16.5px; line-height: 1.3; }
+.fcol span a { color: inherit; text-decoration: underline; text-decoration-color: rgba(255,255,255,0.25); text-underline-offset: 3px; }
+.fcol span a:hover { color: var(--text); }
+.fcol span { display: block; color: var(--dim); font-size: 14.5px; line-height: 1.45; margin-top: 2px; }
+@media (max-width: 900px) { .fcols { grid-template-columns: minmax(0, 1fr); } }
+
+/* Chips and the app's own badges, shown rather than described */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
+.chip { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px 6px 10px; border-radius: 999px; background: rgba(255, 255, 255, 0.07); font-size: 13.5px; font-weight: 600; color: #d6d6dc; }
+.chip .ic { width: 16px; height: 16px; stroke: currentColor; }
+.badge { display: inline-flex; align-items: center; font-size: 12px; font-weight: 800; letter-spacing: 0.04em; padding: 3px 8px; border-radius: 4px; border: 1px solid rgba(255, 255, 255, 0.3); color: #e9e9ee; }
+.badge.hdr { border-color: var(--gold); color: var(--gold); }
+.badge.imdb { background: #f5c518; border-color: #f5c518; color: #000; }
+.pill { display: inline-flex; align-items: center; padding: 6px 14px; border-radius: 7px; background: #fff; color: #000; font-size: 13px; font-weight: 700; }
+
+/* Short facts with icons */
+.facts { list-style: none; padding: 0; margin: 26px 0; display: grid; gap: 12px; }
+.facts li { display: flex; gap: 12px; align-items: center; color: #c9c9d0; font-size: 15.5px; }
 
 /* Track picks table */
 .picks { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px; font-size: 14.5px; }
@@ -127,9 +144,9 @@ h3 { font-size: 21px; font-weight: 760; font-stretch: 85%; line-height: 1.15; le
 .picks__foot { margin: 6px 14px 10px; color: var(--dim); font-size: 13px; }
 
 /* Tour: chapters scroll normally on the left; the window on the right stays pinned and crossfades between them. */
-.tour { padding: 60px 0 40px; }
+.tour { padding: 40px 0 clamp(60px, 8vw, 100px); }
 .tour__grid { display: grid; grid-template-columns: minmax(0, 0.72fr) minmax(0, 1.28fr); gap: 72px; }
-.step { min-height: 72vh; display: flex; flex-direction: column; justify-content: center; opacity: 0.28; transition: opacity 0.5s; }
+.step { min-height: 64vh; display: flex; flex-direction: column; justify-content: center; opacity: 0.28; transition: opacity 0.5s; }
 .step.is-on { opacity: 1; }
 .step h2 { font-size: clamp(36px, 4.4vw, 58px); margin-bottom: 20px; }
 .step p { color: #c4c4cb; max-width: 40ch; margin: 0; font-size: 18px; }
@@ -148,34 +165,31 @@ h3 { font-size: 21px; font-weight: 760; font-stretch: 85%; line-height: 1.15; le
 .tour__dots li { width: 6px; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.22); transition: width 0.4s, background 0.4s; }
 .tour__dots li.is-on { width: 22px; background: var(--gold); }
 @media (max-width: 900px) {
-  .tour__grid { grid-template-columns: 1fr; gap: 0; }
+  .tour__grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .tour__stage { display: none; }
   .step { min-height: 0; opacity: 1; padding: 36px 0; }
   .step__shot { display: block; margin-top: 26px; }
   .step__shot img, .step__shot video { width: 100%; aspect-ratio: 1600 / 1029; object-fit: cover; object-position: top; }
 }
 
-/* The reel command */
-.command { padding: 100px 0; }
-.command__grid { display: grid; grid-template-columns: 1fr 1.05fr; gap: 64px; align-items: center; }
-.command__text h2 { margin-bottom: 22px; }
-.command__text p { color: #c9c9d0; max-width: 52ch; }
 .terminal { margin: 0; border-radius: 12px; background: #0c0c0d; border: 1px solid rgba(255, 255, 255, 0.1); box-shadow: 0 40px 100px -40px rgba(232, 180, 76, 0.25); }
 .terminal pre { background: none; border: 0; padding: 26px 28px; }
 .terminal code { font-size: 14.5px; line-height: 1.85; color: #9d9da6; }
 .terminal .p { color: var(--gold); user-select: none; }
-@media (max-width: 900px) { .command__grid { grid-template-columns: 1fr; gap: 36px; } .command { padding: 70px 0; } }
+.terminal .c { color: #f2f2f4; }
 
 /* Download */
-.download { padding: 90px 0 110px; }
 .platforms { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 @media (max-width: 960px) { .platforms { grid-template-columns: 1fr; } }
 .platform { min-width: 0; padding: 26px 24px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 14px; }
 .platform.current { border-color: rgba(232, 180, 76, 0.55); box-shadow: 0 0 60px -20px rgba(232, 180, 76, 0.35); }
-.platform h3 { font-size: 30px; font-stretch: 72%; font-weight: 820; }
+.platform h3 { font-size: 30px; font-stretch: 72%; font-weight: 820; display: flex; align-items: center; gap: 10px; }
+.platform .os { width: 26px; height: 26px; fill: none; stroke: var(--text); stroke-width: 1.5; stroke-linejoin: round; }
 .platform__sub { margin: -8px 0 0; color: var(--dim); font-size: 14px; }
 .platform__btns { display: flex; gap: 10px; flex-wrap: wrap; }
 .platform__btns .btn { padding: 10px 18px; font-size: 14.5px; }
+.platform pre code { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12.5px; }
+.platform__note code { font-size: 0.85em; }
 .platform__note { margin: 0; color: var(--dim); font-size: 13.5px; }
 .download__more { text-align: center; color: var(--dim); font-size: 14px; margin-top: 28px; }
 
