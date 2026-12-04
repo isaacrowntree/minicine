@@ -286,8 +286,15 @@ public sealed class Library
 
     public static Item NextEpisode(List<Item> eps)
     {
-        var ip = eps.Where(e => e.InProgress).OrderByDescending(e => e.LastPlayed ?? DateTime.MinValue).FirstOrDefault();
-        if (ip is not null) return ip;
+        // Follow the episode played last: resume it if it's unfinished, else the next unwatched one after it. (Taking the
+        // latest *unfinished* episode instead let an old one started by mistake win over the ones finished since.)
+        var last = eps.Where(e => e.LastPlayed is not null).OrderByDescending(e => e.LastPlayed).FirstOrDefault();
+        if (last is not null)
+        {
+            if (last.InProgress) return last;
+            var next = eps.Skip(eps.IndexOf(last) + 1).FirstOrDefault(e => !e.Watched);
+            if (next is not null) return next;
+        }
         var i = eps.FindLastIndex(e => e.Watched || e.LastPlayed is not null);
         if (i >= 0) return eps.Skip(i + 1).FirstOrDefault(e => !e.Watched) ?? eps[i];
         return eps.FirstOrDefault(e => !e.Watched) ?? eps[0];

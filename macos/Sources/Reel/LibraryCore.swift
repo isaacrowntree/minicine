@@ -80,7 +80,13 @@ extension Library {
     }
 
     nonisolated static func nextEpisode(_ eps: [Item]) -> Item {
-        if let ip = eps.filter(\.inProgress).max(by: { ($0.lastPlayed ?? .distantPast) < ($1.lastPlayed ?? .distantPast) }) { return ip }
+        // Follow the episode played last: resume it if it's unfinished, else the next unwatched one after it. (Taking the
+        // latest *unfinished* episode instead let an old one started by mistake win over the ones finished since.)
+        if let last = eps.filter({ $0.lastPlayed != nil }).max(by: { $0.lastPlayed! < $1.lastPlayed! }) {
+            if last.inProgress { return last }
+            let i = eps.firstIndex { $0.id == last.id }!
+            if let next = eps[(i + 1)...].first(where: { !$0.watched }) { return next }
+        }
         if let i = eps.lastIndex(where: { $0.watched || $0.lastPlayed != nil }) {
             return eps[(i + 1)...].first { !$0.watched } ?? eps[i]
         }

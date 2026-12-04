@@ -292,7 +292,12 @@ class Library(val root: File, private val data: File, private val platform: Plat
         }
 
         fun nextEpisode(eps: List<Item>): Item {
-            eps.filter { it.inProgress }.maxByOrNull { it.lastPlayed ?: 0 }?.let { return it }
+            // Follow the episode played last: resume it if it's unfinished, else the next unwatched one after it. (Taking the
+            // latest *unfinished* episode instead let an old one started by mistake win over the ones finished since.)
+            eps.filter { it.lastPlayed != null }.maxByOrNull { it.lastPlayed!! }?.let { last ->
+                if (last.inProgress) return last
+                eps.drop(eps.indexOf(last) + 1).firstOrNull { !it.watched }?.let { return it }
+            }
             val i = eps.indexOfLast { it.watched || it.lastPlayed != null }
             if (i >= 0) return eps.drop(i + 1).firstOrNull { !it.watched } ?: eps[i]
             return eps.firstOrNull { !it.watched } ?: eps[0]
