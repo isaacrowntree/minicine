@@ -108,7 +108,7 @@ struct ApiTVList: Codable, Sendable {
 }
 
 @MainActor enum ApiRouter {
-    static let version = "1.0.0"
+    static let version = "0.1.0"
     private static func ok<T: Encodable>(_ v: T) -> (Int, Data) { (200, (try? JSONEncoder().encode(v)) ?? Data()) }
     private static func fail(_ status: Int, _ message: String) -> (Int, Data) { (status, (try? JSONEncoder().encode(ApiResult(ok: false, message: message))) ?? Data()) }
     private static func decode<T: Decodable>(_ d: Data, _ empty: T) throws -> T {

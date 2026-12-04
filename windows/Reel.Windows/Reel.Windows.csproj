@@ -13,7 +13,7 @@
     <Product>Reel</Product>
     <AssemblyTitle>Reel</AssemblyTitle>
     <Description>Poster-wall browser for local video folders</Description>
-    <Version>1.0.0</Version>
+    <Version>0.1.0</Version>
     <ApplicationIcon>Assets\Reel.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>

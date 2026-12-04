@@ -5,6 +5,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>reel-cli</AssemblyName>
+    <Version>0.1.0</Version>
   </PropertyGroup>
   <ItemGroup><ProjectReference Include="../Reel.Core/Reel.Core.csproj" /></ItemGroup>
 </Project>

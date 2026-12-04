@@ -106,7 +106,7 @@ Anything that can run a command can drive Reel: a launcher (Raycast, Alfred, Pow
 
 | Field | Type | |
 |---|---|---|
-| `version` | string | The API version (info.version) |
+| `version` | string | Reel's version (info.version: the app and its command share one version) |
 | `platform` | string |  One of: macos, windows, linux. |
 | `player` | PlayerStatus, optional |  |
 | `cast` | CastStatus, optional |  |

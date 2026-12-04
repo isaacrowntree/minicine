@@ -126,7 +126,7 @@ public interface IReelApi
 
 public static class ApiRouter
 {
-    public const string Version = "1.0.0";
+    public const string Version = "0.1.0";
     public static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
     static (int, string) Ok<T>(T value) => (200, JsonSerializer.Serialize(value, Json));
     static (int, string) Error(int status, string message) => (status, JsonSerializer.Serialize(new ApiResult { Ok = false, Message = message }, Json));
