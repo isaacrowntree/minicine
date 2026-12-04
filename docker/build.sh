@@ -13,7 +13,7 @@ for arch in x64 arm64; do
   c=/tmp/reel-cli-$arch; rm -rf $c
   dotnet publish core/Reel.Cli -c Release -r win-$arch --self-contained -o $c -v q -nologo
   cp -n $c/* $w/ 2>/dev/null || true
-  cp $c/reel-cli.dll $c/reel-cli.deps.json $c/reel-cli.runtimeconfig.json $w/ && cp $c/reel-cli.exe $w/reel.com
+  cp $c/reel-cli.dll $c/reel-cli.deps.json $c/reel-cli.runtimeconfig.json $w/ && cp $c/reel-cli.exe $w/reel.com && rm -f $w/reel-cli.exe
   rm -f dist/Reel-windows-$arch.zip; (cd /tmp/reel-win-$arch && zip -qr9 /src/dist/Reel-windows-$arch.zip Reel)
 
   # Linux: self-contained folder with a desktop entry and icon, tarred.
