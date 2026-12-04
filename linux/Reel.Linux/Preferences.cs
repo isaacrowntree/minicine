@@ -102,7 +102,21 @@ static class Preferences
         };
         playback.Add(player);
         playback.Add(using_);
+        var trailers = Adw.SwitchRow.New();
+        trailers.SetTitle("Play trailers in the banner");
+        trailers.SetSubtitle(Trailers.Available
+            ? "After a few seconds the banner fades into the title’s trailer, muted"
+            : "Trailers need WebKitGTK 6 (libwebkitgtk-6.0-4)");
+        trailers.SetActive(lib.Settings.BannerTrailers);
+        trailers.OnNotify += (_, a) =>
+        {
+            if (a.Pspec.GetName() != "active") return;
+            lib.Settings.BannerTrailers = trailers.GetActive();
+            Save(lib);
+        };
+        playback.Add(trailers);
         page.Add(playback);
+        page.Add(Control(lib, parent));
 
         // Tracks
         var tracks = Adw.PreferencesGroup.New();
@@ -133,6 +147,76 @@ static class Preferences
 
         dlg.Add(page);
         dlg.Present(parent);
+    }
+
+    /// "Control from other apps": the reel command, which talks to the running Reel over a private socket.
+    static Adw.PreferencesGroup Control(Library lib, Gtk.Window parent)
+    {
+        var group = Adw.PreferencesGroup.New();
+        group.SetTitle("Control from other apps");
+        var allow = Adw.SwitchRow.New();
+        allow.SetTitle("Allow the reel command");
+        allow.SetSubtitle("Scripts, launchers, voice tools and AI assistants on this computer can play, pause, search and cast " +
+                          "with the reel command. Nothing outside this computer can reach it.");
+        allow.SetActive(lib.Settings.ApiEnabled);
+        group.Add(allow);
+
+        var example = Adw.ActionRow.New();
+        example.SetUseMarkup(false);
+        example.SetTitle("For example");
+        example.SetSubtitle("reel play \"pioneer one\"");
+        example.AddCssClass("property");
+        example.AddCssClass("monospace-sub");
+        group.Add(example);
+
+        var error = Adw.ActionRow.New();
+        error.SetUseMarkup(false);
+        error.AddPrefix(Ui.Icon("dialog-warning-symbolic", 16, "warn-icon"));
+        group.Add(error);
+
+        var install = Adw.ActionRow.New();
+        install.SetUseMarkup(false);
+        install.SetTitle("Install the reel command");
+        install.SetSubtitle("Puts reel in ~/.local/bin, so any terminal or app can run it");
+        var installBtn = Gtk.Button.NewWithLabel("Install");
+        installBtn.SetValign(Gtk.Align.Center);
+        installBtn.AddCssClass("suggested-action");
+        installBtn.OnClicked += (_, _) =>
+        {
+            string msg;
+            try { msg = ReelCommand.Install(); } catch (Exception e) { msg = e.Message; }
+            install.SetSubtitle(msg);
+            installBtn.SetVisible(!ReelCommand.Installed);
+        };
+        install.AddSuffix(installBtn);
+        group.Add(install);
+
+        var docs = Adw.ActionRow.New();
+        docs.SetTitle("Command reference");
+        docs.SetActivatable(true);
+        docs.AddSuffix(Ui.Icon("adw-external-link-symbolic"));
+        docs.OnActivated += (_, _) => Ui.OpenUrl("https://github.com/isaacrowntree/reel/blob/master/api/README.md", parent);
+        group.Add(docs);
+
+        void Show()
+        {
+            var on = lib.Settings.ApiEnabled;
+            example.SetVisible(on);
+            docs.SetVisible(on);
+            install.SetVisible(on && !ReelCommand.Installed);
+            error.SetVisible(on && lib.Api.Error is not null);
+            error.SetTitle(lib.Api.Error ?? "");
+        }
+        Show();
+        lib.Changed += Show;   // the error arrives after the switch is turned on
+        group.OnUnrealize += (_, _) => lib.Changed -= Show;
+        allow.OnNotify += (_, a) =>
+        {
+            if (a.Pspec.GetName() != "active" || allow.GetActive() == lib.Settings.ApiEnabled) return;
+            lib.SetApiEnabled(allow.GetActive());
+            Show();
+        };
+        return group;
     }
 
     /// TVs (Play on TV): the ones found with their address, the addresses added by hand (removable), and a field to add

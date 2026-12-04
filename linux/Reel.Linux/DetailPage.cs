@@ -13,6 +13,11 @@ sealed class DetailPage
     Gtk.MenuButton? more;
     Gtk.Widget? playButton;
     readonly List<Gtk.Widget> episodeRows = [];
+    // The trailer / recap playing over the artwork (with sound). Kept across rebuilds: moved to the new hero.
+    Gtk.Overlay? heroOverlay;
+    Gtk.Overlay? videoLayer;
+    TrailerView? video;
+    int build;
 
     Library Lib => mw.Lib;
 
@@ -38,6 +43,7 @@ sealed class DetailPage
 
         Page = Adw.NavigationPage.New(view, t.DisplayTitle);
         Page.SetTag("detail");
+        Page.OnHidden += (_, _) => CloseVideo();
         Refresh();
     }
 
@@ -59,7 +65,7 @@ sealed class DetailPage
     {
         var c = lib.TrackChoiceFor(t.Item);
         var eps = string.Join(",", t.Episodes.Select(e => $"{e.Id}{(e.Watched ? "w" : "")}{(int)(e.Progress * 100)}"));
-        return $"{w}x{h}|{t.Item.Id}|{t.Meta?.Name}|{t.Meta?.Backdrop}|{t.Meta?.Logo}|{t.Meta?.Episodes?.Count}|{t.Item.Watched}|{(int)(t.Item.Progress * 100)}|{t.Played}|" +
+        return $"{w}x{h}|{t.Item.Id}|{t.Meta?.Name}|{t.Meta?.Backdrop}|{t.Meta?.Logo}|{t.Meta?.Episodes?.Count}|{t.Meta?.Trailers?.Count}|{t.Meta?.Rating}|{t.Item.Watched}|{(int)(t.Item.Progress * 100)}|{t.Played}|" +
                $"{c.Source}|{c.Audio?.N}|{c.Sub?.N}|{c.SubOff}|{lib.PatternCount(t.Item)}|{eps}";
     }
 
@@ -81,9 +87,13 @@ sealed class DetailPage
         var y = scroll.GetVadjustment()!.GetValue();
         var focusedEp = episodeRows.FindIndex(r => r.HasFocus);
         var playFocused = playButton?.HasFocus == true;
+        // The video over the artwork carries on in the new hero.
+        if (videoLayer is not null) heroOverlay?.RemoveOverlay(videoLayer);
         Ui.Clear(content);
         episodeRows.Clear();
+        build++;
         Build(t, w, h);
+        if (videoLayer is not null) heroOverlay?.AddOverlay(videoLayer);
         if (!first)
         {
             GLib.Functions.IdleAdd(0, () => { scroll.GetVadjustment()!.SetValue(y); return false; });
@@ -102,7 +112,7 @@ sealed class DetailPage
         var cols = Ui.H(48);
         var left = Ui.V(14);
         left.SetHexpand(true);
-        left.Append(Ui.MetaLine(t));
+        left.Append(Ui.MetaLine(t, true));
         if (t.Meta?.Overview is { Length: > 0 } o) left.Append(Ui.Wrapped(o, "overview"));
         if (it.InProgress)
         {
@@ -121,16 +131,20 @@ sealed class DetailPage
         }
         cols.Append(left);
         var facts = Facts(t, it);
-        facts.SetSizeRequest(270, -1);
+        facts.SetSizeRequest(FactsWidth, -1);
         cols.Append(facts);
         body.Append(cols);
+        if (t.Type == TitleType.Show) body.Append(Recaps(t.DisplayTitle, it.Season ?? 1));
         if (t.Type == TitleType.Show) body.Append(Episodes(t));
 
         var clamp = Adw.Clamp.New();
         clamp.SetMaximumSize(1180);
         clamp.SetTighteningThreshold(1000);
         clamp.SetChild(body);
-        content.Append(clamp);
+        // The artwork's colour washes down from under the banner (see AmbientWash).
+        var wash = Ui.V(0, "detail-wash");
+        wash.Append(clamp);
+        content.Append(wash);
     }
 
     // Artwork, logo, and the two things you came here to do.
@@ -142,8 +156,10 @@ sealed class DetailPage
         ov.SetChild(sizer);
         var art = new Art(1, 1, 1920, "detail-art");
         art.Root.SetHexpand(true); art.Root.SetVexpand(true);
-        art.Load(Images.ArtFor(it, t.Meta));
+        var artSource = Images.ArtFor(it, t.Meta);
+        art.Load(artSource);
         ov.AddOverlay(art.Root);
+        _ = AmbientWash.SetAsync(artSource);
         foreach (var g in new[] { "detail-grad-v", "detail-grad-h" }) { var b = Ui.H(0, g); b.SetCanTarget(false); ov.AddOverlay(b); }
 
         var col = Ui.V(16);
@@ -159,6 +175,8 @@ sealed class DetailPage
         playButton = play;
         buttons.Append(play);
         if (it.InProgress) buttons.Append(Ui.Pill("From the start", "edit-undo-symbolic", false, () => Lib.Play(it, true)));
+        if (t.Meta?.Trailers is { Count: > 0 } && Trailers.Available)
+            buttons.Append(Ui.Pill("Trailer", "media-playback-start-symbolic", false, PlayTrailer));
         more = Gtk.MenuButton.New();
         more.SetIconName("view-more-horizontal-symbolic");
         more.AddCssClass("round-more");
@@ -175,7 +193,170 @@ sealed class DetailPage
         clamp.SetValign(Gtk.Align.End);
         clamp.SetChild(col);
         ov.AddOverlay(clamp);
+        heroOverlay = ov;
         return ov;
+    }
+
+    // ---------- trailer / recap over the artwork ----------
+
+    /// The title's own trailer (the "Trailer" button).
+    public void PlayTrailer()
+    {
+        if (Lib.Titles.FirstOrDefault(x => x.Id == TitleId)?.Meta?.Trailers is { Count: > 0 } tr) PlayVideo(tr[0]);
+    }
+
+    /// Plays a YouTube video with sound and YouTube's controls over the artwork, until it ends or is closed.
+    void PlayVideo(string id)
+    {
+        if (!Trailers.Available) { Ui.OpenUrl($"https://www.youtube.com/watch?v={id}", content); return; }
+        if (video?.VideoId == id) return;
+        CloseVideo();
+        var layer = Gtk.Overlay.New();
+        layer.AddCssClass("video-layer");
+        var black = Ui.V(0, "video-stage"); black.SetHexpand(true); black.SetVexpand(true);
+        layer.SetChild(black);
+        // Starts muted (it always starts, even where sound can't play yet), then turns the sound on once it plays.
+        var v = new TrailerView(id, true, false);
+        var unmuted = false;
+        v.Widget.AddCssClass("video-web");
+        layer.AddOverlay(v.Widget);
+        v.State += s =>
+        {
+            if (s == "playing") { v.Widget.AddCssClass("shown"); if (!unmuted) { unmuted = true; v.SetMuted(false); } }
+            if (s == "ended" || s.StartsWith("error")) CloseVideo();
+        };
+        // Full width on a black stage; the top of the stage fades into the page, so letterbox bars baked into a
+        // trailer disappear into it.
+        var fade = Ui.V(0, "video-fade");
+        fade.SetCanTarget(false);
+        layer.AddOverlay(fade);
+        var close = Gtk.Button.New();
+        var cc = Ui.H(6); cc.Append(Ui.Icon("window-close-symbolic", 14)); cc.Append(Ui.Label("Close"));
+        close.SetChild(cc);
+        close.AddCssClass("glass-pill");
+        close.SetHalign(Gtk.Align.End); close.SetValign(Gtk.Align.Start);
+        close.SetMarginTop(58); close.SetMarginEnd(16);   // below the header bar's window buttons
+        close.OnClicked += (_, _) => CloseVideo();
+        layer.AddOverlay(close);
+        videoLayer = layer; video = v;
+        heroOverlay?.AddOverlay(layer);
+        GLib.Functions.IdleAdd(0, () => { scroll.GetVadjustment()!.SetValue(0); return false; });
+    }
+
+    void CloseVideo()
+    {
+        video?.Stop();
+        if (videoLayer is not null && videoLayer.GetParent() is Gtk.Overlay o) o.RemoveOverlay(videoLayer);
+        video = null; videoLayer = null;
+    }
+
+    // ---------- recaps & trailers (YouTube, through yt-dlp) ----------
+
+    /// Recaps of the season before the one you're up to, and trailers for the one you're on (Videos.swift RecapsSection).
+    Gtk.Widget Recaps(string show, int season)
+    {
+        var box = Ui.V(14);
+        var head = Ui.H(12);
+        head.Append(Ui.Label(season > 1 ? "Recaps & trailers" : "Trailers", "episodes-title"));
+        var sub = Ui.Label("from YouTube · choose one to watch", "dim small");
+        sub.SetValign(Gtk.Align.Baseline);
+        head.Append(sub);
+        box.Append(head);
+        if (!VideoSearch.Available)
+        {
+            box.Append(Ui.Wrapped("Install yt-dlp to find recaps and trailers: sudo apt install yt-dlp", "dim small"));
+            return box;
+        }
+        var b = build;
+        foreach (var (label, query) in VideoSearch.QueriesFor(show, season))
+        {
+            var sec = Ui.V(8);
+            sec.Append(Ui.Label(label.ToUpperInvariant(), "recap-label"));
+            var slot = Ui.V();
+            sec.Append(slot);
+            var task = VideoSearch.SearchAsync(query);
+            if (task.IsCompleted) FillRecaps(slot, task.Result);
+            else
+            {
+                var wait = Ui.H(8);
+                var sp = Gtk.Spinner.New(); sp.SetSpinning(true);
+                wait.Append(sp); wait.Append(Ui.Label("Searching…", "dim small"));
+                slot.Append(wait);
+                _ = Fill();
+                async Task Fill()
+                {
+                    IReadOnlyList<WebVideo> list;
+                    try { list = await task; } catch { list = []; }
+                    if (b != build) return;   // rebuilt meanwhile (that build has its own)
+                    Ui.Clear(slot);
+                    FillRecaps(slot, list);
+                }
+            }
+            box.Append(sec);
+        }
+        return box;
+    }
+
+    void FillRecaps(Gtk.Box slot, IReadOnlyList<WebVideo> list)
+    {
+        if (list.Count == 0) { slot.Append(Ui.Label("Nothing found.", "dim small")); return; }
+        var line = Ui.H(12);
+        line.SetMarginTop(4); line.SetMarginBottom(4);
+        line.SetHalign(Gtk.Align.Start);
+        foreach (var v in list) line.Append(VideoCard(v));
+        var sc = Gtk.ScrolledWindow.New();
+        sc.SetPolicy(Gtk.PolicyType.External, Gtk.PolicyType.Never);
+        sc.SetPropagateNaturalHeight(true);
+        sc.SetChild(line);
+        sc.AddCssClass("strip");
+        slot.Append(sc);
+    }
+
+    static readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(15) };
+    static readonly string ThumbDir = Path.Combine(Path.GetTempPath(), "reel-youtube");
+
+    Gtk.Widget VideoCard(WebVideo v)
+    {
+        var card = Ui.V(6, "video-card");
+        card.SetFocusable(true);
+        card.SetSizeRequest(220, -1);
+        card.SetValign(Gtk.Align.Start);
+        var art = new Art(220, 124, 440, "card-art");
+        art.Load("yt:" + v.Id, async () =>
+        {
+            var f = Path.Combine(ThumbDir, v.Id + ".jpg");
+            if (File.Exists(f)) return f;
+            try
+            {
+                var data = await http.GetByteArrayAsync(v.Thumbnail);
+                Directory.CreateDirectory(ThumbDir);
+                await File.WriteAllBytesAsync(f, data);
+                return f;
+            }
+            catch { return null; }
+        });
+        var playIcon = Ui.H(0, "ep-play");
+        playIcon.SetHalign(Gtk.Align.Center); playIcon.SetValign(Gtk.Align.Center);
+        playIcon.SetSizeRequest(44, 44);
+        var pi = Ui.Icon("media-playback-start-symbolic", 18); pi.SetHexpand(true);
+        playIcon.Append(pi);
+        playIcon.SetCanTarget(false);
+        art.Add(playIcon);
+        card.Append(art.Root);
+        var title = Ui.Wrapped(v.Title, "video-title", 2);
+        title.SetMaxWidthChars(1); title.SetHexpand(false);
+        title.SetSizeRequest(220, -1);
+        card.Append(title);
+        card.Append(Ui.Ellipsized(v.Channel + (v.DurationText is { } dt ? $" · {dt}" : ""), "card-sub"));
+        card.SetTooltipText(v.Title);
+        var click = Gtk.GestureClick.New();
+        click.SetButton(1);
+        click.OnReleased += (_, a) => { if (a.NPress == 1) PlayVideo(v.Id); };
+        card.AddController(click);
+        var keys = Gtk.EventControllerKey.New();
+        keys.OnKeyPressed += (_, a) => { if (a.Keyval is Keys.Return or Keys.KpEnter or Keys.Space) { PlayVideo(v.Id); return true; } return false; };
+        card.AddController(keys);
+        return card;
     }
 
     static string EpisodeHeadline(Title t, Item it)
@@ -268,6 +449,8 @@ sealed class DetailPage
 
     // ---------- facts ----------
 
+    const int FactsWidth = 270;
+
     Gtk.Box Facts(Title t, Item it)
     {
         var box = Ui.V(11);
@@ -286,9 +469,15 @@ sealed class DetailPage
             }
             box.Append(f);
         }
-        if (t.Meta?.Cast is { Count: > 0 } cast) Fact("Cast", string.Join(", ", cast.Take(3)));
-        if (t.Meta?.Director is { Count: > 0 } dir) Fact("Director", string.Join(", ", dir.Take(2)));
+        if (t.Meta?.Cast is { Count: > 0 } cast) box.Append(PersonNames.Fact("Cast", [.. cast.Take(3)], FactsWidth));
+        if (t.Meta?.Director is { Count: > 0 } dir) box.Append(PersonNames.Fact("Director", [.. dir.Take(2)], FactsWidth));
+        if (t.Meta?.Writer is { Count: > 0 } wr) box.Append(PersonNames.Fact(wr.Count == 1 ? "Writer" : "Writers", [.. wr.Take(2)], FactsWidth));
         if (t.Meta?.Genres is { Count: > 0 } g) Fact("Genres", string.Join(", ", g.Take(3)));
+        if (t.Type == TitleType.Show && t.Meta?.Status is { Length: > 0 } st)
+            Fact("Status", st == "Continuing" ? "Still airing" + (t.Meta.Year is { } y ? $" · since {y}" : "") : st);
+        else if (t.Meta?.ReleasedText is { } rel) Fact("Released", rel);
+        if (t.Meta?.Country is { Length: > 0 } country) Fact("Country", country);
+        if (t.Meta?.Awards is { Length: > 0 } awards) Fact("Awards", awards);
         Fact("Video", it.VideoLine);
         if (it.AudioTracks.Count == 1 && it.SubTracks.Count == 0 && it.AudioTracks[0] is var a)
             Fact("Audio", $"{a.Language} {(a.Channels >= 8 ? "7.1" : a.Channels >= 6 ? "5.1" : "stereo")}");
@@ -356,7 +545,15 @@ sealed class DetailPage
         if (e.Watched) top.Append(Ui.Tick(16));
         top.Append(Ui.Spacer());
         top.Append(Ui.Label(e.InProgress ? Ui.Left(e) : Util.Duration(e.Probe.Duration), "ep-time"));
+        top.Append(CastButton(e));
         text.Append(top);
+        if (m?.AiredText is { } aired || m?.Rating is > 0)
+        {
+            var info = Ui.H(10, "ep-info");
+            if (m?.AiredText is { } a) info.Append(Ui.Label(a));
+            if (m?.Rating is > 0 and var r) info.Append(Ui.Label($"★ {r:0.0}"));
+            text.Append(info);
+        }
         if (m?.Overview is { Length: > 0 } o) text.Append(Ui.Wrapped(o, "ep-overview", 3));
         row.Append(text);
 
@@ -382,4 +579,17 @@ sealed class DetailPage
     }
 
     Item Current(Item e) => Lib.Items.FirstOrDefault(i => i.Id == e.Id) ?? e;
+
+    /// Play on TV for one episode: the TVs found, built when it's opened so the list is current.
+    Gtk.Widget CastButton(Item e)
+    {
+        var b = Gtk.MenuButton.New();
+        b.SetIconName("video-display-symbolic");
+        b.AddCssClass("ep-cast");
+        b.SetTooltipText("Play on TV");
+        b.SetValign(Gtk.Align.Center);
+        b.SetFocusOnClick(false);
+        b.SetCreatePopupFunc(mb => mb.SetMenuModel(Menus.PlayOnTV(Lib, Current(e))));
+        return b;
+    }
 }

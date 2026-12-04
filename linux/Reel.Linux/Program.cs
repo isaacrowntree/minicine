@@ -2,16 +2,26 @@ using System.Reflection;
 using Reel;
 using Reel.Linux;
 
-// reel [--open-details <search>] [--play-first] [--tab home|movies|shows|videos] [--search <q>] [--no-focus]
+// `reel play pioneer one` etc.: the app binary is also the reel command, which talks to the running Reel and exits.
+if (ReelCommand.IsCommand(args)) return ReelCommand.Run(args);
+
+// reel [--open-details <search> [--play-trailer]] [--play-first] [--tab home|movies|shows|videos] [--search <q>] [--no-focus]
 // The flags are test hooks (screenshots, playback checks); a normal launch takes none.
 string? Arg(string name) { var i = Array.IndexOf(args, name); return i >= 0 && i + 1 < args.Length ? args[i + 1] : null; }
-var opt = new Options(Arg("--open-details"), args.Contains("--play-first"), Arg("--tab"), Arg("--search"), args.Contains("--no-focus"));
+var opt = new Options(Arg("--open-details"), args.Contains("--play-first"), Arg("--tab"), Arg("--search"), args.Contains("--no-focus"),
+    args.Contains("--play-trailer"));
 
 Adw.Module.Initialize();   // loads GLib/GTK/Adw and their import resolvers
 GLib.Functions.SetPrgname("reel");
 GLib.Functions.SetApplicationName("Reel");
-var app = Adw.Application.New("com.isaacrowntree.Reel", Gio.ApplicationFlags.NonUnique);
+// One Reel: a second launch (e.g. a reel:// link opened from a browser or launcher) hands its link to the running
+// one and exits. Runs with their own data folder (REEL_DATA, tests) or test flags stay separate instances.
+var links = args.Where(a => a.StartsWith("reel://", StringComparison.OrdinalIgnoreCase)).ToArray();
+var separate = Environment.GetEnvironmentVariable("REEL_DATA") is { Length: > 0 } || args.Any(a => a.StartsWith("--"));
+var app = Adw.Application.New("com.isaacrowntree.Reel",
+    Gio.ApplicationFlags.HandlesOpen | (separate ? Gio.ApplicationFlags.NonUnique : Gio.ApplicationFlags.DefaultFlags));
 MainWindow? main = null;
+Library? library = null;
 
 app.OnStartup += (_, _) =>
 {
@@ -22,12 +32,33 @@ app.OnStartup += (_, _) =>
     Gtk.StyleContext.AddProviderForDisplay(Gdk.Display.GetDefault()!, css, 600);
 };
 
-app.OnActivate += (_, _) =>
+app.OnActivate += (_, _) => Start();
+
+// reel://play?title=…, open, search?q=…, continue, pause, next, stop (Links in core). Arrives here in the running
+// Reel, whether it was this launch or a later one that forwarded it.
+app.OnOpen += (sender, a) =>
+{
+    // Only a launch by link opens the window; "pause" etc. leave a running Reel where it is.
+    var first = main is null;
+    if (first) Start();
+    foreach (var f in a.Files)
+        if (f.GetUri() is { } uri && library is { } lib) _ = HandleLink(lib, uri, first);
+};
+
+async Task HandleLink(Library lib, string uri, bool waitForScan)
+{
+    // A link that started Reel waits for the library, so "play" finds the title.
+    for (var i = 0; waitForScan && !lib.Loaded && i < 300; i++) await Task.Delay(100);
+    try { await Links.HandleAsync(lib, uri); } catch (Exception e) { lib.ShowToast(e.Message); }
+}
+
+void Start()
 {
     if (main is not null) { main.Win.Present(); return; }
     // Created here, on the GTK main thread with GLib's SynchronizationContext installed, so Library.Changed
     // and every await continuation come back to this thread.
     var lib = new Library();
+    library = lib;
     main = new MainWindow(app, lib, opt);
 
     void AppAction(string name, Action run, params string[] accels)
@@ -64,6 +95,7 @@ app.OnActivate += (_, _) =>
     main.Win.Present();
     lib.Casting.Search();   // so Play on TV already lists the TVs when it is first opened
     _ = lib.StartAsync();
-};
+}
 
-return app.RunWithSynchronizationContext(null);
+// GApplication sees only the links (the other flags are Reel's own test hooks, read above).
+return app.RunWithSynchronizationContext(links.Length > 0 ? ["reel", .. links] : null);

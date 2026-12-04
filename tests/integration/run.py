@@ -434,7 +434,9 @@ class ApiSuite(Suite):
         code, out = cmd("status")
         assert out == "Nothing is playing", out
         code, lib = cmd.json("library", path="/api/library")
-        assert any("Dub Default Show" in t["name"] for t in lib["titles"]), lib
+        # Names can change once Cinemeta matches a test file to a real title, so check the shape, not names.
+        kinds = {t["kind"] for t in lib["titles"]}
+        assert len(lib["titles"]) >= 5 and {"movie", "show"} <= kinds, lib
 
     @test("reel command: play, open, search, pause answer as the contract says")
     def t_api_actions(self):

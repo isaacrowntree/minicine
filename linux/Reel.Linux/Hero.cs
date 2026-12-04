@@ -57,10 +57,19 @@ sealed class Hero
     readonly MainWindow mw;
     public string Id { get; private set; } = "";
     string? artKey;
+    readonly int height;
+    // The muted trailer that the banner fades into after a few seconds (Hero.swift).
+    readonly Gtk.Button muteButton;
+    TrailerView? trailer;
+    bool muted = true;
+    uint tick;
+    long allowedSince;
+    readonly HashSet<string> done = [];   // titles whose trailer ended or failed this time round
 
     public Hero(MainWindow mw, Title t, int height, int pad)
     {
         this.mw = mw;
+        this.height = height;
         Root = Gtk.Overlay.New();
         Root.SetOverflow(Gtk.Overflow.Hidden);
         Root.AddCssClass("hero");
@@ -69,6 +78,9 @@ sealed class Hero
         pic = Gtk.Picture.New();
         pic.SetContentFit(Gtk.ContentFit.Cover); pic.SetCanShrink(true); pic.AddCssClass("art-pic"); pic.SetCanTarget(false);
         Root.AddOverlay(pic);
+        trailerSlot = Ui.V(0, "hero-trailer");
+        trailerSlot.SetCanTarget(false);
+        Root.AddOverlay(trailerSlot);
         foreach (var g in new[] { "hero-grad-h", "hero-grad-v" }) { var b = Ui.H(0, g); b.SetCanTarget(false); Root.AddOverlay(b); }
 
         var col = Ui.V(14);
@@ -97,7 +109,100 @@ sealed class Hero
         buttons.Append(PlayButton); buttons.Append(more);
         col.Append(buttons);
         Root.AddOverlay(col);
+
+        muteButton = Gtk.Button.New();
+        muteButton.SetIconName("audio-volume-muted-symbolic");
+        muteButton.AddCssClass("glass-round");
+        muteButton.SetTooltipText("Unmute trailer");
+        muteButton.SetHalign(Gtk.Align.End); muteButton.SetValign(Gtk.Align.End);
+        muteButton.SetMarginEnd(pad); muteButton.SetMarginBottom(100);
+        muteButton.SetVisible(false);
+        muteButton.SetFocusOnClick(false);
+        muteButton.OnClicked += (_, _) =>
+        {
+            muted = !muted;
+            trailer?.SetMuted(muted);
+            muteButton.SetIconName(muted ? "audio-volume-muted-symbolic" : "audio-volume-high-symbolic");
+            muteButton.SetTooltipText(muted ? "Unmute trailer" : "Mute trailer");
+        };
+        Root.AddOverlay(muteButton);
+
+        if (Trailers.Available)
+        {
+            void Start() { if (tick == 0) tick = GLib.Functions.TimeoutAdd(0, 400, () => { Check(); return true; }); }
+            Start();
+            Root.OnRealize += (_, _) => Start();
+            Root.OnUnrealize += (_, _) => Dispose();
+        }
         Update(t);
+    }
+
+    readonly Gtk.Box trailerSlot;
+
+    /// When the banner may play its trailer: the setting is on, it's on screen near the top, the window is active,
+    /// no title's page is open and nothing is playing.
+    bool Allowed(Title? t) =>
+        mw.Lib.Settings.BannerTrailers && t?.Meta?.Trailers is { Count: > 0 } && !done.Contains(t.Id)
+        && Root.GetMapped() && mw.Win.IsActive && !mw.DetailOpen && mw.BannerVisible(height)
+        && !mw.Lib.Player.IsActive && mw.Lib.Casting.Current is null;
+
+    void Check()
+    {
+        var t = Current;
+        if (!Allowed(t)) { allowedSince = 0; if (trailer is not null) EndTrailer(false); return; }
+        if (trailer is not null) return;
+        var now = Environment.TickCount64;
+        if (allowedSince == 0) { allowedSince = now; return; }
+        if (now - allowedSince < Trailers.BannerDelayMs) return;
+        StartTrailer(t!.Meta!.Trailers![0]);
+    }
+
+    void StartTrailer(string id)
+    {
+        var v = new TrailerView(id, true, true);
+        muted = true;
+        muteButton.SetIconName("audio-volume-muted-symbolic");
+        muteButton.SetTooltipText("Unmute trailer");
+        trailer = v;
+        var forId = Id;
+        v.State += s =>
+        {
+            if (trailer != v) return;
+            if (s == "playing")
+                // A moment of the player settling before the fade, as on the Mac.
+                GLib.Functions.TimeoutAdd(0, 1400, () =>
+                {
+                    if (trailer == v) { trailerSlot.AddCssClass("shown"); pic.AddCssClass("under-trailer"); muteButton.SetVisible(true); }
+                    return false;
+                });
+            if (s == "ended" || s.StartsWith("error")) { done.Add(forId); EndTrailer(true); }
+        };
+        trailerSlot.Append(v.Widget);
+    }
+
+    /// Back to the artwork: fade out, then drop the web view.
+    void EndTrailer(bool fade)
+    {
+        var v = trailer;
+        if (v is null) return;
+        trailer = null;
+        allowedSince = 0;
+        trailerSlot.RemoveCssClass("shown");
+        pic.RemoveCssClass("under-trailer");
+        muteButton.SetVisible(false);
+        v.Pause();
+        GLib.Functions.TimeoutAdd(0, fade ? 900u : 10u, () =>
+        {
+            v.Stop();
+            if (v.Widget.GetParent() == trailerSlot) trailerSlot.Remove(v.Widget);
+            return false;
+        });
+    }
+
+    void Dispose()
+    {
+        if (tick != 0) { GLib.Functions.SourceRemove(tick); tick = 0; }
+        if (trailer is { } v) { trailer = null; v.Stop(); }
     }
 
     Title? Current => mw.Lib.Titles.FirstOrDefault(x => x.Id == Id);
@@ -106,6 +211,7 @@ sealed class Hero
 
     public async void Update(Title t)
     {
+        if (t.Id != Id) EndTrailer(false);
         Id = t.Id;
         logo.Update(t);
         Ui.Clear(metaSlot);

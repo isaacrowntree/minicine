@@ -93,12 +93,25 @@ static class Ui
 
     public static string Plural(int n, string word) => $"{n} {word}{(n == 1 ? "" : "s")}";
 
-    /// 2025  ★ 7.0  1h 54m  [4K] [DOLBY VISION] …
-    public static Gtk.Box MetaLine(Title t)
+    /// 2025  ★ 7.0  1h 54m  [4K] [DOLBY VISION] …  On a title's page (`full`) the rating is an IMDb badge that opens it there.
+    public static Gtk.Box MetaLine(Title t, bool full = false)
     {
         var box = H(10, "meta-line");
         if (t.DisplayYear is { } y) box.Append(Label(y.ToString()));
-        if (t.Meta?.Rating is > 0 and var r) box.Append(Label($"★ {r:0.0}"));
+        if (t.Meta?.Rating is > 0 and var r)
+        {
+            if (full && t.Meta?.ImdbUrl is { } url)
+            {
+                var c = H(5);
+                c.Append(Label("IMDb", "imdb-tag"));
+                c.Append(Label($"{r:0.0}", "imdb-rating"));
+                c.Append(Label("↗", "imdb-arrow"));
+                var b = LinkButton(c, url, "Open on IMDb");
+                b.SetValign(Gtk.Align.Center);
+                box.Append(b);
+            }
+            else box.Append(Label($"★ {r:0.0}"));
+        }
         box.Append(Label(t.Type == TitleType.Show ? Plural(t.Episodes.Count, "episode") : Util.Duration(t.Item.Probe.Duration)));
         box.Append(Badges(t.Item));
         return box;
@@ -136,6 +149,56 @@ static class Ui
         if (primary) b.AddCssClass("primary");
         b.OnClicked += (_, _) => click();
         return b;
+    }
+
+    /// A borderless button that opens a web page.
+    public static Gtk.Button LinkButton(Gtk.Widget content, string url, string? tooltip = null, string css = "imdb-link")
+    {
+        var b = Gtk.Button.New();
+        b.SetChild(content);
+        b.AddCssClass(css);
+        b.SetCursorFromName("pointer");
+        if (tooltip is not null) b.SetTooltipText(tooltip);
+        b.OnClicked += (_, _) => OpenUrl(url, b);
+        return b;
+    }
+
+    public static async void OpenUrl(string url, Gtk.Widget from)
+    {
+        try { await Gtk.UriLauncher.New(url).LaunchAsync(from.GetRoot() as Gtk.Window); }
+        catch { /* no browser, or cancelled */ }
+    }
+
+    /// Nothing to show: one icon in a circle, a headline, a sentence and the actions, centred (Placeholders.swift EmptyMessage).
+    public static Gtk.Box EmptyMessage(string icon, string title, string message, params Gtk.Widget[] actions)
+    {
+        var box = V(0, "empty-message");
+        box.SetHalign(Gtk.Align.Center);
+        var circle = H(0, "empty-icon");
+        circle.SetSizeRequest(88, 88);
+        circle.SetHalign(Gtk.Align.Center);
+        var i = Icon(icon, 34);
+        i.SetHexpand(true); i.SetHalign(Gtk.Align.Center); i.SetValign(Gtk.Align.Center);
+        circle.Append(i);
+        circle.SetMarginBottom(22);
+        box.Append(circle);
+        var t = Wrapped(title, "empty-title");
+        t.SetJustify(Gtk.Justification.Center); t.SetXalign(0.5f);
+        box.Append(t);
+        var m = Wrapped(message, "empty-text");
+        m.SetJustify(Gtk.Justification.Center); m.SetXalign(0.5f);
+        m.SetMaxWidthChars(52);
+        m.SetMarginTop(8);
+        box.Append(m);
+        if (actions.Length > 0)
+        {
+            var row = H(12);
+            row.SetHalign(Gtk.Align.Center);
+            row.SetMarginTop(24);
+            foreach (var a in actions) row.Append(a);
+            box.Append(row);
+        }
+        return box;
     }
 
     public static void Clear(Gtk.Box box)

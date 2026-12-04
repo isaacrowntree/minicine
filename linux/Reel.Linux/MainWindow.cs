@@ -1,6 +1,6 @@
 namespace Reel.Linux;
 
-sealed record Options(string? OpenDetails, bool PlayFirst, string? Tab, string? Search, bool NoFocus);
+sealed record Options(string? OpenDetails, bool PlayFirst, string? Tab, string? Search, bool NoFocus, bool PlayTrailer = false);
 
 /// The window: header (wordmark, tabs, search, menu), the browse pages, detail pages pushed on a
 /// navigation view, the Now Playing bar and toasts.
@@ -29,6 +29,11 @@ sealed class MainWindow
     static readonly (string Name, string Label)[] Tabs = [("home", "Home"), ("movies", "Movies"), ("shows", "Shows"), ("videos", "Other videos")];
 
     public (int W, int H) Size => (w, h);
+    public bool DetailOpen => detail is not null;
+
+    /// The home banner is on screen: Home is the page shown and it isn't scrolled far down.
+    public bool BannerVisible(int heroH) =>
+        stack.GetVisibleChildName() == "home" && pages["home"].Scroll.GetVadjustment()!.GetValue() < heroH * 0.6;
 
     sealed class BrowsePage
     {
@@ -169,6 +174,7 @@ sealed class MainWindow
         AddActions();
         lib.Changed += Refresh;
         lib.PlayerClosed += () => Win.Present();
+        lib.Command += OnCommand;
         if (opt.Tab is { } tab && pages.ContainsKey(tab)) stack.SetVisibleChildName(tab);
         if (opt.Search is { Length: > 0 } q) search.SetText(q);
         Refresh();
@@ -266,6 +272,20 @@ sealed class MainWindow
         FocusFirstCard();
     }
 
+    /// From a reel:// link (or another app): open a title's page, or search.
+    void OnCommand(string kind, string arg)
+    {
+        Win.Present();
+        if (kind == "open" && Lib.Titles.FirstOrDefault(t => t.Id == arg) is { } t) OpenDetail(t);
+        else if (kind == "search")
+        {
+            if (detail is not null) nav.Pop();
+            search.SetText(arg);
+            search.GrabFocus();
+            search.SetPosition(-1);
+        }
+    }
+
     // ---------- search ----------
 
     void SetQuery(string q)
@@ -318,7 +338,11 @@ sealed class MainWindow
     {
         if (hooksDone || !Lib.Loaded || Lib.Titles.Count == 0) return;
         hooksDone = true;
-        if (opt.OpenDetails is { } q && Lib.Search(q).FirstOrDefault() is { } t) OpenDetail(t);
+        if (opt.OpenDetails is { } q && Lib.Search(q).FirstOrDefault() is { } t)
+        {
+            OpenDetail(t);
+            if (opt.PlayTrailer) detail?.PlayTrailer();
+        }
         if (opt.PlayFirst && (Lib.Titles.FirstOrDefault(x => x.Type == TitleType.Show)?.Episodes.FirstOrDefault() ?? Lib.Titles[0].Item) is { } item)
             Lib.Play(item);
     }
@@ -335,9 +359,9 @@ sealed class MainWindow
                 hero = Lib.Hero();
                 return Lib.HomeRows().Select(r => (r.Name, r.Titles, true)).ToArray();
             default:
+                // Genre strips, then everything as a grid.
                 var type = page == "movies" ? TitleType.Movie : page == "shows" ? TitleType.Show : TitleType.Video;
-                var label = Tabs.First(t => t.Name == page).Label;
-                return [(label, all.Where(t => t.Type == type).OrderByDescending(t => t.Added).ToList(), false)];
+                return Lib.TabRows(type).Select(r => (r.Name, r.Titles, !r.Grid)).ToArray();
         }
     }
 
@@ -351,7 +375,7 @@ sealed class MainWindow
         var gridW = (w - 2 * pad - (cols - 1) * gap) / cols;
         var heroH = (int)Math.Min(h * 0.72, w * 0.52);
 
-        var sig = $"{w}x{h}|{hero?.Id}|{Lib.Loaded}|" + string.Join(";", sections.Select(s => s.Name + ":" + string.Join(",", s.Titles.Select(t => t.Id))));
+        var sig = $"{w}x{h}|{hero?.Id}|{Lib.Loaded}|{Lib.Roots.Count}|{(Lib.Titles.Count == 0 ? string.Join(",", Lib.Roots) : "")}|" + string.Join(";", sections.Select(s => s.Name + ":" + string.Join(",", s.Titles.Select(t => t.Id))));
         var byId = Lib.Titles.ToDictionary(t => t.Id);
         if (sig == p.Sig)
         {
@@ -381,6 +405,7 @@ sealed class MainWindow
                 var r = p.Rows.Count;
                 var line = Ui.H(gap);
                 line.SetMarginStart(pad); line.SetMarginEnd(pad); line.SetMarginTop(12); line.SetMarginBottom(12);
+                line.SetHalign(Gtk.Align.Start);   // a short row keeps its cards together (a card's labels expand)
                 var cards = titles.Select((t, c) => new Card(this, t, cardW, r, c)).ToList();
                 foreach (var c in cards) line.Append(c.Root);
                 var sc = Gtk.ScrolledWindow.New();
@@ -398,6 +423,7 @@ sealed class MainWindow
                     var r = p.Rows.Count;
                     var line = Ui.H(gap);
                     line.SetMarginStart(pad); line.SetMarginEnd(pad); line.SetMarginTop(10); line.SetMarginBottom(10);
+                    line.SetHalign(Gtk.Align.Start);
                     var cards = titles.Skip(start).Take(cols).Select((t, c) => new Card(this, t, gridW, r, c)).ToList();
                     foreach (var c in cards) line.Append(c.Root);
                     section.Append(line);
@@ -407,26 +433,11 @@ sealed class MainWindow
             rowsBox.Append(section);
         }
 
-        if (p.Rows.Count == 0)
-        {
-            var roots = string.Join(", ", Lib.Roots.Select(r => r.Replace(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "~")));
-            var noFolders = Lib.Loaded && Lib.Roots.Count == 0 && p.Name != "search";
-            var msg = !Lib.Loaded ? "Scanning your folders…" : p.Name == "search" ? $"Nothing matches “{query}”."
-                : noFolders ? "Reel isn’t watching any folders yet. Choose the folders where your films and shows are."
-                : p.Name == "home" ? $"No videos found in {roots}." : "Nothing here yet.";
-            var empty = Ui.Label(msg, "empty", 0.5f);
-            empty.SetMarginTop((int)(h * 0.3));
-            empty.SetHalign(Gtk.Align.Center);
-            p.Box.Append(empty);
-            if (noFolders)
-            {
-                var choose = Gtk.Button.NewWithLabel("Choose Folders…");
-                choose.AddCssClass("pill"); choose.AddCssClass("suggested-action");
-                choose.SetHalign(Gtk.Align.Center); choose.SetMarginTop(18);
-                choose.OnClicked += (_, _) => Preferences.Show(Win, Lib);
-                p.Box.Append(choose);
-            }
-        }
+        if (p.Rows.Count == 0 && !Lib.Loaded)
+            // The page's own shape, pulsing, until the first scan is done (no spinner).
+            p.Box.Append(Skeleton.Build(w, p.Name == "home" ? heroH : 0, pad, cardW, gap));
+        else if (p.Rows.Count == 0)
+            p.Box.Append(EmptyState(p.Name));
         else if (hero is not null)
         {
             // The first row overlaps the bottom of the banner, as on the Mac.
@@ -454,6 +465,58 @@ sealed class MainWindow
                          ?? p.Rows.SelectMany(r => r).FirstOrDefault(c => c.Id == hadFocus.Id);
             if (target is not null) target.Root.GrabFocus(); else FocusFirstCard();
         }
+    }
+
+    // ---------- empty states ----------
+
+    Gtk.Widget EmptyState(string page)
+    {
+        var top = (int)Math.Max(40, h * 0.2) + 40;
+        if (page == "search")
+        {
+            var m = Ui.EmptyMessage("system-search-symbolic", $"No results for “{query}”",
+                "Check the spelling, or try a show, a film or an actor’s name.",
+                Ui.Pill("Clear Search", "edit-clear-symbolic", false, () => search.SetText("")));
+            m.SetMarginTop(top);
+            return m;
+        }
+        if (Lib.Titles.Count > 0)
+        {
+            // This tab is empty, the library isn't.
+            var (what, icon) = page switch { "movies" => ("films", "video-x-generic-symbolic"), "shows" => ("shows", "video-display-symbolic"), _ => ("other videos", "folder-videos-symbolic") };
+            var m = Ui.EmptyMessage(icon, $"No {what} yet", $"Your {what} show up here as soon as they’re in your folders.");
+            m.SetMarginTop(top);
+            return m;
+        }
+        Gtk.Box msg;
+        if (Lib.Roots.Count == 0)
+            msg = Ui.EmptyMessage("folder-videos-symbolic", "Bring your films and shows",
+                "Choose the folders where your videos are. Reel finds the films, shows and episodes, and adds posters and details.",
+                Ui.Pill("Choose Folders…", "folder-new-symbolic", true, AddFolder));
+        else
+        {
+            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            var folders = Lib.Roots.Select(r => r.Replace(home, "~")).ToList();
+            var list = folders.Count <= 1 ? folders.FirstOrDefault() ?? "" : string.Join(", ", folders[..^1]) + " and " + folders[^1];
+            msg = Ui.EmptyMessage("folder-videos-symbolic", "No videos yet",
+                $"Nothing to play in {list} so far. Videos show up here as soon as they’re added.",
+                Ui.Pill("Add Folders…", "folder-new-symbolic", true, AddFolder),
+                Ui.Pill("Change Folders…", "emblem-system-symbolic", false, () => Preferences.Show(Win, Lib)));
+        }
+        msg.SetMarginTop(top);
+        return new BackdropView(msg).Root;
+    }
+
+    async void AddFolder()
+    {
+        try
+        {
+            var fd = Gtk.FileDialog.New();
+            fd.SetTitle("Add Folders");
+            var f = await fd.SelectFolderAsync(Win);
+            if (f?.GetPath() is { } path && !Lib.Settings.Roots.Contains(path)) Lib.SetRoots([.. Lib.Settings.Roots, path]);
+        }
+        catch { /* cancelled */ }
     }
 
     // ---------- detail ----------
