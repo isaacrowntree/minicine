@@ -24,6 +24,16 @@ sealed class TrailerView : Grid
 
     /// Banner mode: fill the area, cropping YouTube's 16:9 frame, instead of fitting inside it.
     public bool Cover { get; init; }
+    /// Details mode: the player fills the width on a black stage, a little above centre, cropped evenly top and bottom,
+    /// with the stage's top faded into the panel (like the Mac's details trailer).
+    public bool Stage { get; init; }
+
+    // Added after TrailerPage's own style, so it wins: the iframe (YT.Player replaces #p) at 100% width, 16:9,
+    // centred on 42% of the height; leftover letterbox falls into the black body. Panel colour = Ui.PanelColor.
+    const string StageCss = "<style>html,body{background:#000}" +
+        "#p{inset:auto;left:0;top:42%;width:100%;height:56.25vw;transform:translateY(-50%)}" +
+        "body::after{content:'';position:absolute;left:0;right:0;top:0;height:12%;z-index:2;pointer-events:none;" +
+        "background:linear-gradient(to bottom,rgba(22,22,26,1),rgba(22,22,26,0))}</style></head>";
     public event Action<string>? State;
     public bool IsPlaying => web is not null;
 
@@ -100,6 +110,7 @@ sealed class TrailerView : Grid
         {
             var q = System.Web.HttpUtility.ParseQueryString(new Uri(a.Request.Uri).Query);
             var html = TrailerPage.Html(q["v"] ?? "", q["m"] == "1", q["c"] == "1");
+            if (q["s"] == "1") html = html.Replace("</head>", StageCss);
             a.Response = env.CreateWebResourceResponse(new MemoryStream(Encoding.UTF8.GetBytes(html)), 200, "OK", "Content-Type: text/html; charset=utf-8");
         };
         core.WebMessageReceived += (_, a) =>
@@ -116,7 +127,7 @@ sealed class TrailerView : Grid
             a.Cancel = true;
             Ui.OpenUrl(a.Uri);
         };
-        core.Navigate($"{TrailerPage.BaseUrl}trailer.html?v={Uri.EscapeDataString(videoId)}&m={(muted ? 1 : 0)}&c={(controls ? 1 : 0)}");
+        core.Navigate($"{TrailerPage.BaseUrl}trailer.html?v={Uri.EscapeDataString(videoId)}&m={(muted ? 1 : 0)}&c={(controls ? 1 : 0)}&s={(Stage ? 1 : 0)}");
     }
 
     public bool Muted

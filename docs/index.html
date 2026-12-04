@@ -16,11 +16,11 @@
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="Reel's home screen: a Pioneer One banner over rows of film and show cards" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="theme-color" content="#0b0b0d" />
+    <meta name="theme-color" content="#000000" />
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..800&display=swap" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap" />
     <link rel="stylesheet" href="style.css" />
     <script type="application/ld+json">
       {"@context":"https://schema.org","@type":"SoftwareApplication","name":"Reel","applicationCategory":"MultimediaApplication","operatingSystem":"macOS, Windows, Linux","description":"A poster-wall browser for the videos on your computer that plays them in IINA or mpv.","url":"https://isaacrowntree.com/reel/","downloadUrl":"https://github.com/isaacrowntree/reel/releases/latest","license":"https://opensource.org/licenses/MIT","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"author":{"@type":"Person","name":"Isaac Rowntree","url":"https://isaacrowntree.com"},"publisher":{"@type":"Organization","name":"Zack Design","url":"https://zackdesign.biz"}}
@@ -31,11 +31,11 @@
 
     <header class="masthead">
       <div class="shell masthead__inner">
-        <a class="wordmark" href="./" aria-label="Reel home">REEL</a>
+        <a class="wordmark" href="./" aria-label="Reel home">Reel</a>
         <nav aria-label="Sections">
           <a href="#features">Features</a>
           <a href="#tracks">Audio &amp; subtitles</a>
-          <a href="#voice">Voice</a>
+          <a href="#command">Ask for it</a>
           <a href="#download">Download</a>
           <a class="nav-gh" href="https://github.com/isaacrowntree/reel">GitHub</a>
         </nav>
@@ -43,32 +43,31 @@
     </header>
 
     <main id="main">
-      <!-- Hero -->
+      <!-- Hero: the house lights go down and the projector lights the screen. -->
       <section class="hero">
-        <div class="hero__glow" aria-hidden="true"></div>
+        <div class="beam" aria-hidden="true"></div>
         <div class="shell hero__copy">
-          <p class="eyebrow">Free · open source · macOS, Windows &amp; Linux</p>
-          <h1>Your downloads,<br />as a streaming service.</h1>
+          <h1>Your downloads,<br /> as a streaming service.</h1>
           <p class="lede">
             Reel turns the video files already on your computer into a poster wall with backdrops, title logos, episode lists and
-            <em>Continue watching</em>, then plays them in a real player: <strong>IINA</strong> on the Mac, <strong>mpv</strong> everywhere else.
-            4K, HDR, Dolby Vision and MKV just play.
+            <em>Continue watching</em>, then plays them in a real player: IINA on the Mac, mpv on Windows and Linux. 4K, HDR,
+            Dolby Vision and MKV just play. Free and open source.
           </p>
           <div class="cta">
             <a class="btn btn--primary" id="primary-dl" href="https://github.com/isaacrowntree/reel/releases/latest">Download</a>
             <a class="btn btn--ghost" href="https://github.com/isaacrowntree/reel">Source on GitHub</a>
           </div>
-          <p class="cta-note" id="dl-note">Windows and Linux downloads; the Mac app builds from source in one command.</p>
+          <p class="cta-note" id="dl-note">For macOS, Windows and Linux. The Mac app builds from source in one command.</p>
         </div>
-        <div class="shell">
+        <div class="shell screen-wrap">
           <figure class="window window--hero">
             <div class="window__bar" aria-hidden="true"><i></i><i></i><i></i></div>
             <img src="img/macos-home.jpg" srcset="img/macos-home.jpg 1600w, img/macos-home@2x.jpg 2400w" sizes="(min-width: 1240px) 1180px, 94vw"
                  width="1600" height="1029" alt="Reel's home screen: a banner for Pioneer One with its title logo and a Resume S1 · E3 button, a Continue watching row with progress bars, and Recently added" />
           </figure>
         </div>
-        <ul class="badges shell" aria-label="Formats">
-          <li>4K</li><li class="hdr">HDR10</li><li class="hdr">Dolby Vision</li><li class="hdr">HLG</li><li>10-bit HEVC</li><li>AV1</li><li>MKV</li><li>5.1 · 7.1</li>
+        <ul class="badges shell" aria-label="Formats that play">
+          <li>4K</li><li class="hdr">HDR10</li><li class="hdr">Dolby Vision</li><li class="hdr">HLG</li><li>10-bit HEVC</li><li>AV1</li><li>MKV</li><li>5.1</li><li>7.1</li>
         </ul>
       </section>
 
@@ -76,13 +75,12 @@
       <section class="feature feature--video" id="features">
         <div class="shell feature__grid">
           <div class="feature__text">
-            <p class="eyebrow">Made to feel like an app you'd pay for</p>
             <h2>Open a title and it opens.</h2>
             <p>
-              A card's artwork grows out of its row into the details page, which settles in with the description, cast, your
-              progress and the episode list. Cards tilt toward the pointer, the banner drifts through what you're watching, and every
-              title tints the page with its own colour. Turn on Reduce Motion and it all goes calm.
+              Its artwork grows out of the row into a page with the description, cast, your progress and every episode, glowing in
+              the title's own colour. After a moment the trailer fades in, muted. Hover over an actor for their photo and IMDb page.
             </p>
+            <p class="aside">The zoom, the tilting cards and the drifting banner are the Mac's. Turn on Reduce Motion and it all goes calm.</p>
           </div>
           <figure class="window window--video">
             <div class="window__bar" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -92,56 +90,51 @@
         </div>
       </section>
 
-      <!-- Feature grid -->
-      <section class="cards">
+      <!-- What it does, grouped the way you use it -->
+      <section class="programme" aria-labelledby="programme-title">
         <div class="shell">
-          <h2 class="section-title">Choose your folders. It does the rest.</h2>
-          <div class="card-grid">
-            <article class="fcard">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v12H4z M8 3v3 M16 3v3 M8 18v3 M16 18v3" /></svg>
-              <h3>Knows what your files are</h3>
-              <p><code>Show.Name.S01E05.1080p.x265.mkv</code> becomes <em>Show Name · S1 · E5</em>, grouped into its show. Films get their title and year; phone clips go to Other videos.</p>
-            </article>
-            <article class="fcard">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3z M3 15l5-5 4 4 3-3 6 6" /></svg>
-              <h3>Artwork, no account</h3>
-              <p>Backdrops, title logos, ratings, cast, writers, awards, and episode names, stills and air dates come from Cinemeta, which needs no API key. Titles fall into genre rows; hover over a cast member for their photo and IMDb page.</p>
-            </article>
-            <article class="fcard">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12 M6 9l6 6 6-6 M4 20h16" /></svg>
-              <h3>Continue watching</h3>
-              <p>Progress bars move while you watch. Things are marked watched at 92%, the next episode starts by itself, and a Now Playing bar can pause, seek or skip.</p>
-            </article>
-            <article class="fcard">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4l14 8-14 8z" /></svg>
-              <h3>A real player</h3>
-              <p>IINA or mpv does the playing, so formats that make other apps stutter just work. Reel drives it over mpv's control socket: one window, reused.</p>
-            </article>
-            <article class="fcard">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l10-2v12 M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0z M19 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z" /></svg>
-              <h3>Ask for it</h3>
-              <p>“Play Pioneer One in Reel.” Siri, Shortcuts and Spotlight know Reel's actions on the Mac, and <code>reel://</code> links work from anything.</p>
-            </article>
-            <article class="fcard">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" /></svg>
-              <h3>Private, and fine offline</h3>
-              <p>No accounts, analytics or telemetry. Artwork, descriptions and episode stills are kept on disk, so your library looks the same on a plane.</p>
-            </article>
-            <article class="fcard">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3z M10 9l5 3-5 3z" /></svg>
-              <h3>Trailers, like Netflix</h3>
-              <p>After a moment on a title, the artwork fades into its trailer, muted, with a button to unmute. Prefer stillness? One switch in Settings. <em>(Mac)</em></p>
-            </article>
-            <article class="fcard">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v6h6 M20 20v-6h-6 M5 15a8 8 0 0 0 14 2 M19 9A8 8 0 0 0 5 7" /></svg>
-              <h3>Catch up first</h3>
-              <p>Starting season 2? The show's page lists YouTube recaps of season 1 and trailers for season 2. You pick which to watch. <em>(Mac)</em></p>
-            </article>
-            <article class="fcard">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v11H3z M8 21h8 M12 17v4" /></svg>
-              <h3>Play on your TV</h3>
-              <p>Send a title or episode to a smart TV over DLNA with go2tv. The original file, HDR intact, with the audio and subtitles Reel chose (Japanese too, at no disk cost), live progress, pause and seek, and it resumes where you left off.</p>
-            </article>
+          <h2 class="section-title" id="programme-title">Choose your folders. Reel does the rest.</h2>
+
+          <div class="act">
+            <h3 class="act__name">Finding it</h3>
+            <dl class="act__list">
+              <div><dt>It knows what your files are</dt>
+                <dd><code>Show.Name.S01E05.1080p.x265.mkv</code> becomes <em>Show Name, S1 E5</em>, grouped into its show. Films get their title and year; phone clips go to Other videos.</dd></div>
+              <div><dt>Artwork without an account</dt>
+                <dd>Backdrops, title logos, ratings, cast, writers, awards, and episode names, stills and air dates come from Cinemeta, which needs no key or sign-up.</dd></div>
+              <div><dt>Rows by genre</dt>
+                <dd>Home, Movies and Shows sort themselves into Comedy, Sci-Fi, Horror and the rest. Search finds titles by name, genre, actor, director or writer.</dd></div>
+              <div><dt>Fine on a plane</dt>
+                <dd>Descriptions, artwork and episode stills are kept on disk, so your library looks the same offline.</dd></div>
+            </dl>
+          </div>
+
+          <div class="act">
+            <h3 class="act__name">Watching it</h3>
+            <dl class="act__list">
+              <div><dt>A real player</dt>
+                <dd>IINA or mpv does the playing, so formats that make other apps stutter just work. Reel reuses one player window and follows it as you watch.</dd></div>
+              <div><dt>Continue watching</dt>
+                <dd>Progress bars move as you watch. A title counts as watched at 92%, the next episode starts by itself, and the Now Playing bar can pause, seek or skip.</dd></div>
+              <div><dt>Trailers and recaps</dt>
+                <dd>The banner fades into a trailer, muted, and a switch in Settings turns that off. Starting season 2? The show's page offers YouTube recaps of season 1 (needs yt-dlp).</dd></div>
+              <div><dt>The right audio and subtitles</dt>
+                <dd>Anime in Japanese with full English subtitles, even when the file says otherwise. <a href="#tracks">How it chooses</a></dd></div>
+            </dl>
+          </div>
+
+          <div class="act">
+            <h3 class="act__name">Elsewhere</h3>
+            <dl class="act__list">
+              <div><dt>Play on your TV</dt>
+                <dd>Send a film or any episode to a smart TV over DLNA with go2tv: the original file with HDR intact, Reel's subtitles, live progress, pause and seek, and it resumes where you stopped.</dd></div>
+              <div><dt>Japanese on the TV too</dt>
+                <dd>TVs play a file's default audio track, so Reel casts an instant clone of an MKV with Japanese made the default. It takes no extra disk space on macOS (APFS) or Linux (btrfs, XFS). On Windows, choose the track with the TV remote.</dd></div>
+              <div><dt>Ask for it</dt>
+                <dd>Siri and Shortcuts on the Mac, and on every platform the <a href="#command">reel command</a> for scripts, launchers and assistants.</dd></div>
+              <div><dt>Private</dt>
+                <dd>No accounts, analytics or telemetry. Reel sends title names to Cinemeta, actors' names to IMDb for their photos, and plays trailers from YouTube. Nothing about your files leaves your computer.</dd></div>
+            </dl>
           </div>
         </div>
       </section>
@@ -150,7 +143,6 @@
       <section class="feature" id="tracks">
         <div class="shell feature__grid feature__grid--flip">
           <div class="feature__text">
-            <p class="eyebrow">The bit nobody else does</p>
             <h2>The right audio and subtitles, every time.</h2>
             <p>
               Anime plays in <strong>Japanese with the full English subtitles</strong>, even when the file defaults to the dub or to a
@@ -169,7 +161,7 @@
             <div class="picks__row" role="row"><span role="cell">Unlabelled audio · subs Hindi <i>default</i>, English</span><span role="cell">Original + <b>English</b></span></div>
             <div class="picks__row" role="row"><span role="cell">Two unlabelled audio tracks</span><span role="cell"><span class="warn">Asks you once</span></span></div>
             <div class="picks__row" role="row"><span role="cell">English film</span><span role="cell">As the file says</span></div>
-            <p class="picks__foot">The same choices on every platform: a test suite checks the Mac app and the Windows/Linux core against each other.</p>
+            <p class="picks__foot">The same choices on every platform: a test suite checks the Mac app and the Windows and Linux apps against each other.</p>
           </div>
         </div>
       </section>
@@ -178,10 +170,12 @@
       <section class="screens">
         <div class="shell screens__grid">
           <figure class="window"><div class="window__bar" aria-hidden="true"><i></i><i></i><i></i></div>
-            <img src="img/macos-show.jpg" width="1020" height="1602" loading="lazy" alt="Pioneer One's page: logo, Continue S1 · E3, cast and genres, audio and subtitle pickers, and six episodes with names, descriptions and watched ticks" /></figure>
+            <img src="img/macos-show.jpg" width="1020" height="1821" loading="lazy" alt="Pioneer One's page: logo, Continue S1 · E3, cast and genres, audio and subtitle pickers, and six episodes with names, air dates, descriptions and watched ticks" />
+            <figcaption>A show: where you're up to, and every episode.</figcaption></figure>
           <div class="screens__stack">
             <figure class="window"><div class="window__bar" aria-hidden="true"><i></i><i></i><i></i></div>
-              <img src="img/macos-film.jpg" width="1600" height="1220" loading="lazy" alt="Night of the Living Dead's page with 4K, HDR10, 10-bit and 5.1 badges, description, cast and director" /></figure>
+              <img src="img/macos-film.jpg" width="1600" height="1348" loading="lazy" alt="Night of the Living Dead's page with 4K, HDR10, 10-bit and 5.1 badges, an IMDb rating, description, cast, director, writers and awards" />
+              <figcaption>A film: what's in the file, and who made it.</figcaption></figure>
             <figure class="window window--linux"><div class="window__bar window__bar--gnome" aria-hidden="true"><i></i><i></i><i></i></div>
               <img src="img/linux-home.jpg" width="1600" height="1003" loading="lazy" alt="The Linux app: the same home screen with a Metropolis banner, in a GNOME window" />
               <figcaption>On Linux it's a native GTK 4 app.</figcaption></figure>
@@ -189,24 +183,32 @@
         </div>
       </section>
 
-      <!-- Voice -->
-      <section class="voice" id="voice">
-        <div class="shell">
-          <p class="eyebrow">Hands off</p>
-          <h2 class="section-title">Just say what you want to watch.</h2>
-          <ul class="phrases">
-            <li>“Play Pioneer One in Reel”</li>
-            <li>“Continue watching in Reel”</li>
-            <li>“Next episode in Reel”</li>
-            <li>“Pause Reel”</li>
-            <li>“Search Reel”</li>
-          </ul>
-          <p class="voice__note">
-            Siri, Shortcuts and Spotlight on the Mac, through App Intents. Anything else, whether a launcher, a script or an AI assistant, can use links:
-          </p>
-          <pre><code>open "reel://play?title=metropolis"
-open "reel://continue"
-open "reel://search?q=charade"</code></pre>
+      <!-- The reel command -->
+      <section class="command" id="command">
+        <div class="shell command__grid">
+          <div class="command__text">
+            <h2>Ask for it.</h2>
+            <p>
+              On the Mac, Siri, Shortcuts and Spotlight know Reel: “Play Pioneer One in Reel”, “Continue watching in Reel”,
+              “Next episode in Reel”.
+            </p>
+            <p>
+              On every platform there's the <code>reel</code> command, for scripts, launchers, Stream Deck buttons, voice tools and
+              AI assistants that can run commands. It's off until you turn it on in Reel's Settings, and it talks to Reel over a
+              private channel only your account can open, never the network.
+            </p>
+            <p><a href="https://github.com/isaacrowntree/reel/blob/master/api/README.md">Every command</a></p>
+          </div>
+          <figure class="terminal" aria-label="The reel command in a terminal">
+<pre><code><span class="p">$</span> reel play pioneer one
+Playing Pioneer One S1 · E3
+<span class="p">$</span> reel status
+Playing: Pioneer One · 12:04 of 43:10
+<span class="p">$</span> reel cast night of the living dead --tv "Living Room"
+Playing Night of the Living Dead on Living Room
+<span class="p">$</span> reel stop
+Stopped</code></pre>
+          </figure>
         </div>
       </section>
 
@@ -233,8 +235,9 @@ reel/macos/build.sh install</code></pre>
                 <a class="btn btn--ghost" href="https://github.com/isaacrowntree/reel/releases/latest/download/Reel-windows-arm64.zip">ARM</a>
               </div>
               <pre><code>winget install mpv.net
-winget install Gyan.FFmpeg</code></pre>
-              <p class="platform__note">Unsigned, so SmartScreen asks once: More info, then Run anyway. For Play on TV, put <a href="https://github.com/alexballas/go2tv/releases/latest">go2tv</a>'s <code>go2tv.exe</code> in <code>%LOCALAPPDATA%\Programs\go2tv</code>.</p>
+winget install Gyan.FFmpeg
+winget install yt-dlp.yt-dlp   # optional: recaps</code></pre>
+              <p class="platform__note">Unsigned, so SmartScreen asks once: More info, then Run anyway. Trailers use the WebView2 runtime that comes with Windows 11. For Play on TV, put <a href="https://github.com/alexballas/go2tv/releases/latest">go2tv</a>'s <code>go2tv.exe</code> in <code>%LOCALAPPDATA%\Programs\go2tv</code>.</p>
             </article>
             <article class="platform" data-os="linux">
               <h3>Linux</h3>
@@ -243,21 +246,22 @@ winget install Gyan.FFmpeg</code></pre>
                 <a class="btn btn--primary" href="https://github.com/isaacrowntree/reel/releases/latest/download/Reel-linux-x64.tar.gz">Download (x64)</a>
                 <a class="btn btn--ghost" href="https://github.com/isaacrowntree/reel/releases/latest/download/Reel-linux-arm64.tar.gz">arm64</a>
               </div>
-              <pre><code>sudo apt install mpv ffmpeg libgtk-4-1 libadwaita-1-0</code></pre>
-              <p class="platform__note">Untar and run <code>reel/reel</code>. A desktop entry and icon are included. For Play on TV, put <a href="https://github.com/alexballas/go2tv/releases/latest">go2tv</a> in <code>~/.local/bin</code> (and <code>mkvtoolnix</code> for anime in Japanese).</p>
+              <pre><code>sudo apt install mpv ffmpeg libgtk-4-1 libadwaita-1-0 \
+  libwebkitgtk-6.0-4 yt-dlp mkvtoolnix</code></pre>
+              <p class="platform__note">Untar and run <code>reel/reel</code>; a desktop entry and icon are included. WebKitGTK plays trailers, yt-dlp finds recaps, and mkvtoolnix casts anime in Japanese. For Play on TV, put <a href="https://github.com/alexballas/go2tv/releases/latest">go2tv</a> in <code>~/.local/bin</code>.</p>
             </article>
           </div>
-          <p class="download__more">Or build Windows and Linux yourself with Docker: <code>docker run --rm -v "$PWD:/src" reel-build ./docker/build.sh</code>. Details in the <a href="https://github.com/isaacrowntree/reel#building">README</a>.</p>
+          <p class="download__more">Or build Windows and Linux yourself with Docker: <code>docker build -t reel-build docker/</code>, then <code>docker run --rm -v "$PWD:/src" reel-build ./docker/build.sh</code>. Details in the <a href="https://github.com/isaacrowntree/reel#building">README</a>.</p>
         </div>
       </section>
     </main>
 
     <footer class="footer">
       <div class="shell footer__inner">
-        <span class="wordmark wordmark--small">REEL</span>
+        <span class="wordmark wordmark--small">Reel</span>
         <p>Made by <a href="https://isaacrowntree.com">Isaac Rowntree</a> at <a href="https://zackdesign.biz">Zack Design</a>. MIT licensed.</p>
         <p class="footer__links"><a href="https://github.com/isaacrowntree/reel">GitHub</a> · <a href="https://github.com/isaacrowntree/reel/releases">Releases</a> · <a href="https://github.com/isaacrowntree/reel/issues">Report a problem</a></p>
-        <p class="footer__credits">Playback by <a href="https://iina.io">IINA</a> and <a href="https://mpv.io">mpv</a>. Artwork from Cinemeta. Screenshots use placeholder files named after public-domain and freely licensed films.</p>
+        <p class="footer__credits">Playback by <a href="https://iina.io">IINA</a> and <a href="https://mpv.io">mpv</a>. Artwork and details from Cinemeta. Screenshots use placeholder files named after public-domain and freely licensed films.</p>
       </div>
     </footer>
 

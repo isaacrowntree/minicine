@@ -29,7 +29,7 @@ sealed class DetailView : Grid
     // The banner area survives rebuilds (they happen every second or so while something plays), so a trailer keeps playing.
     readonly Grid heroSlot = new() { ClipToBounds = true };
     readonly Grid trailerLayer = new() { Background = Brushes.Black, Visibility = Visibility.Collapsed };
-    readonly TrailerView trailer = new() { Opacity = 0 };
+    readonly TrailerView trailer = new() { Opacity = 0, Stage = true };
     RecapsSection? recaps;
 
     // Focus targets, rebuilt with the content.
