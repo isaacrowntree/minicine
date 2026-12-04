@@ -867,7 +867,7 @@ struct DetailView: View {
     }
 
     private func trailer(_ id: String) -> some View {
-        TrailerPlayer(videoID: id, muted: autoMuted, controls: false, cover: false) { state in
+        TrailerPlayer(videoID: id, muted: autoMuted, controls: false, cover: false, fillWidth: true) { state in
             if state == "playing" {
                 Task { @MainActor in
                     try? await Task.sleep(for: .seconds(1.4))
@@ -886,14 +886,14 @@ struct DetailView: View {
             Artwork(item: it, meta: title.meta).frame(height: height).frame(maxWidth: .infinity).clipped()
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("root")) } action: { onHeroFrame($0) }
             if let id = autoTrailer, !trailerOn {
-                // Fitted whole on a black stage, never cropped: trailers come in every shape (many are a wide film
-                // letterboxed inside 16:9), and their black bars disappear into the stage. It's centred in the part of
-                // the header you can see (the bottom fifth sits under the buttons), and its top fades into the panel.
+                // On a black stage, filling the width (see TrailerPlayer.fillWidth): trailers come in every shape, often a
+                // wide film letterboxed inside 16:9, and whatever bars are left disappear into the stage, whose top fades
+                // into the panel.
                 ZStack {
                     panelColor
                     ZStack {
                         Color.black
-                        trailer(id).padding(.bottom, height * 0.2)
+                        trailer(id)
                     }
                     .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.12)], startPoint: .top, endPoint: .bottom))
                 }

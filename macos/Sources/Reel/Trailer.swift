@@ -17,6 +17,9 @@ struct TrailerPlayer: NSViewRepresentable {
     var controls: Bool
     /// Banner mode: fill the frame (cropping), hide YouTube's chrome.
     var cover: Bool
+    /// A title's page: fill the width whatever the video's shape, crop top and bottom evenly (a little above centre,
+    /// where the header is visible); any letterbox bars left over fall into the black stage around it.
+    var fillWidth = false
     var onState: (String) -> Void = { _ in }
 
     func makeCoordinator() -> Coordinator { Coordinator(onState: onState) }
@@ -75,7 +78,9 @@ struct TrailerPlayer: NSViewRepresentable {
 
     private var html: String {
         // In cover mode the 16:9 player is scaled up slightly to fill a wider banner and crop letterboxing.
-        let frameCSS = cover
+        let frameCSS = fillWidth
+            ? "position:absolute;left:0;top:42%;width:100vw;height:56.25vw;transform:translateY(-50%);pointer-events:none;"
+            : cover
             ? "position:absolute;top:50%;left:50%;width:max(100vw,177.78vh);height:max(56.25vw,100vh);transform:translate(-50%,-50%) scale(1.18);pointer-events:none;"
             : "position:absolute;inset:0;width:100%;height:100%;"
         return """
