@@ -60,7 +60,8 @@ nav .nav-gh { color: var(--text); border: 1px solid var(--line); }
   animation: lights 2.4s cubic-bezier(0.2, 0.7, 0.2, 1) 0.2s both;
 }
 @keyframes lights { from { opacity: 0; } }
-.screen-wrap { animation: lights 1.6s ease-out 0.9s both; }
+.screen-wrap { animation: lights 1.6s ease-out 0.9s both; position: relative; }
+.hero__phone { position: absolute; right: clamp(4px, 3vw, 44px); bottom: -22px; width: clamp(96px, 17vw, 212px); border-radius: clamp(14px, 2.6vw, 32px); z-index: 2; }
 h1, h2, h3 { margin: 0; font-stretch: 72%; line-height: 0.98; letter-spacing: -0.012em; text-wrap: balance; }
 h1 { font-size: clamp(48px, 8.4vw, 116px); font-weight: 850; }
 h2 { font-size: clamp(40px, 5.6vw, 72px); font-weight: 820; }

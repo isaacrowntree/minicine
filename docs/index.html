@@ -4,13 +4,13 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Reel — your downloads, as a streaming service</title>
-    <meta name="description" content="Reel turns the video files on your computer into a poster wall with backdrops, episodes and Continue watching, then plays them with the right audio and subtitles. macOS, Windows and Linux, with iPhone and Android apps that take films with you. Free and MIT licensed." />
+    <meta name="description" content="Reel turns the video files on your computer into a poster wall with backdrops, episodes and Continue watching, then plays them with the right audio and subtitles. For Mac, Windows, Linux, iPhone and Android, and it moves films between them. Free and MIT licensed." />
     <link rel="canonical" href="https://isaacrowntree.com/reel/" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Reel" />
     <meta property="og:url" content="https://isaacrowntree.com/reel/" />
     <meta property="og:title" content="Reel — your downloads, as a streaming service" />
-    <meta property="og:description" content="A poster wall for the videos already on your computer. 4K, HDR, Dolby Vision, MKV. macOS, Windows and Linux, and on your phone for the plane. MIT." />
+    <meta property="og:description" content="A poster wall for the videos you already have, on your computer and your phone. 4K, HDR, Dolby Vision, MKV. Mac, Windows, Linux, iPhone and Android. MIT." />
     <meta property="og:image" content="https://isaacrowntree.com/reel/og.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
@@ -21,9 +21,9 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap" />
-    <link rel="stylesheet" href="style.css?v=6545f161cd" />
+    <link rel="stylesheet" href="style.css?v=0e89e40ba0" />
     <script type="application/ld+json">
-      {"@context":"https://schema.org","@type":"SoftwareApplication","name":"Reel","applicationCategory":"MultimediaApplication","operatingSystem":"macOS, Windows, Linux, iOS, Android","description":"A poster-wall browser for the videos on your computer that plays them in IINA or mpv.","url":"https://isaacrowntree.com/reel/","downloadUrl":"https://github.com/isaacrowntree/reel/releases/latest","license":"https://opensource.org/licenses/MIT","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"author":{"@type":"Person","name":"Isaac Rowntree","url":"https://isaacrowntree.com"},"publisher":{"@type":"Organization","name":"Zack Design","url":"https://zackdesign.biz"}}
+      {"@context":"https://schema.org","@type":"SoftwareApplication","name":"Reel","applicationCategory":"MultimediaApplication","operatingSystem":"macOS, Windows, Linux, iOS, Android","description":"A poster-wall browser for the videos on your computer and phone, played with mpv.","url":"https://isaacrowntree.com/reel/","downloadUrl":"https://github.com/isaacrowntree/reel/releases/latest","license":"https://opensource.org/licenses/MIT","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"author":{"@type":"Person","name":"Isaac Rowntree","url":"https://isaacrowntree.com"},"publisher":{"@type":"Organization","name":"Zack Design","url":"https://zackdesign.biz"}}
     </script>
   </head>
   <body>
@@ -34,9 +34,9 @@
         <a class="wordmark" href="./" aria-label="Reel home">Reel</a>
         <nav aria-label="Sections">
           <a href="#tour">Tour</a>
+          <a href="#phone">On your phone</a>
           <a href="#features">Features</a>
           <a href="#tracks">Subtitles</a>
-          <a href="#phone">On your phone</a>
           <a href="#command">Ask for it</a>
           <a href="#download">Download</a>
           <a class="nav-gh" href="https://github.com/isaacrowntree/reel">GitHub</a>
@@ -51,12 +51,12 @@
         <div class="beam" aria-hidden="true"></div>
         <div class="shell hero__copy">
           <h1>Your downloads,<br /> as a streaming service.</h1>
-          <p class="lede">A poster wall for the videos already on your computer. Plays them in IINA or mpv.</p>
+          <p class="lede">A poster wall for the videos you already have, on your computer and your phone.</p>
           <div class="cta">
             <a class="btn btn--primary" id="primary-dl" href="https://github.com/isaacrowntree/reel/releases/latest">Download</a>
             <a class="btn btn--ghost" href="https://github.com/isaacrowntree/reel">Source on GitHub</a>
           </div>
-          <p class="cta-note" id="dl-note">For macOS, Windows and Linux, with iPhone and Android apps to take films with you.</p>
+          <p class="cta-note" id="dl-note">For Mac, Windows, Linux, iPhone and Android.</p>
         </div>
         <div class="shell screen-wrap">
           <figure class="window window--hero">
@@ -64,6 +64,7 @@
             <img src="img/macos-home.jpg" srcset="img/macos-home.jpg 1600w, img/macos-home@2x.jpg 2400w" sizes="(min-width: 1240px) 1180px, 94vw"
                  width="1600" height="1029" alt="Reel's home screen: a banner for Pioneer One with its title logo and a Resume S1 · E3 button, a Continue watching row with progress bars, and Recently added" />
           </figure>
+          <figure class="phone hero__phone"><img src="img/ios-home.jpg" width="804" height="1748" alt="Reel on an iPhone: a banner for Charade with a Resume button, and a Continue Watching row" /></figure>
         </div>
         <ul class="badges shell" aria-label="Formats that play">
           <li>4K</li><li class="hdr">HDR10</li><li class="hdr">Dolby Vision</li><li class="hdr">HLG</li><li>10-bit HEVC</li><li>AV1</li><li>MKV</li><li>5.1</li><li>7.1</li>
@@ -97,8 +98,8 @@
             </article>
             <article class="step" data-step="3" data-glow="#b0303a" data-os="linux">
               <h2>Every platform.</h2>
-              <p>Native on Windows and Linux too.</p>
-              <div class="chips"><span class="chip"><svg class="ic" aria-hidden="true"><use href="#i-apple"/></svg> macOS</span><span class="chip"><svg class="ic" aria-hidden="true"><use href="#i-windows"/></svg> Windows</span><span class="chip"><svg class="ic" aria-hidden="true"><use href="#i-linux"/></svg> Linux</span></div>
+              <p>Native on Mac, Windows, Linux, iPhone and Android.</p>
+              <div class="chips"><span class="chip"><svg class="ic" aria-hidden="true"><use href="#i-apple"/></svg> macOS</span><span class="chip"><svg class="ic" aria-hidden="true"><use href="#i-windows"/></svg> Windows</span><span class="chip"><svg class="ic" aria-hidden="true"><use href="#i-linux"/></svg> Linux</span><span class="chip"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg> iPhone</span><span class="chip"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg> Android</span></div>
               <figure class="window step__shot"><div class="window__bar window__bar--gnome" aria-hidden="true"><i></i><i></i><i></i></div>
                 <img src="img/linux-details.jpg" width="1500" height="940" loading="lazy" alt="The Linux app in a GNOME window: Charade's page with a card for Cary Grant" /></figure>
             </article>
@@ -119,14 +120,35 @@
         </div>
       </section>
 
+      <!-- Phones -->
+      <section class="section section--alt" id="phone">
+        <div class="shell split">
+          <header class="section__head section__head--left">
+            <h2>On your phone, the whole thing.</h2>
+            <p>Reel for iPhone and Android is the full app: the banner, shelves, search, every title's page, and a player with the same audio and subtitle choices.</p>
+            <ul class="facts">
+              <li><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg> mpv built in: MKV, HEVC, HDR, every subtitle format</li>
+              <li><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg> Pair with your Mac once by scanning a code</li>
+              <li><svg class="ic" aria-hidden="true"><use href="#i-resume"/></svg> Send a film over: your place, subtitles and artwork travel too</li>
+              <li><svg class="ic" aria-hidden="true"><use href="#i-offline"/></svg> No internet: straight between your devices, encrypted</li>
+            </ul>
+            <p class="phone__note">Laptop about to die on a long flight? Carry on from the same minute on your phone. Copy or move, with the size and free space shown first. Or fill the phone yourself with the Files app or a cable.</p>
+          </header>
+          <div class="phones">
+            <figure class="phone"><img src="img/ios-home.jpg" width="804" height="1748" loading="lazy" alt="Reel on an iPhone: a banner with a title's logo and a Resume button, a Continue Watching row, and shelves of posters" /></figure>
+            <figure class="phone"><img src="img/android-show.jpg" width="804" height="1787" loading="lazy" alt="Pioneer One's page on an Android phone: backdrop and logo, a Resume button, the description and cast, audio and subtitle choices, and episodes" /></figure>
+          </div>
+        </div>
+      </section>
+
       <!-- Features: three lists, the way you use it -->
       <section class="section" id="features">
         <div class="shell">
           <header class="section__head"><h2>Choose your folders. Reel does the rest.</h2></header>
           <div class="fcols">
             <div class="fcol"><h3>Browse</h3><ul><li><svg class="ic" aria-hidden="true"><use href="#i-tag"/></svg><div><b>Knows your files</b><span>Show.S01E05.mkv → Show, S1 E5</span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-image"/></svg><div><b>Artwork, no account</b><span>Backdrops, logos, cast from Cinemeta</span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-rows"/></svg><div><b>Genre rows</b><span>Comedy, Sci-Fi, Horror…</span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><div><b>Search anything</b><span>Titles, genres, actors, directors</span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-offline"/></svg><div><b>Works offline</b><span>Everything cached on disk</span></div></li></ul></div>
-            <div class="fcol"><h3>Watch</h3><ul><li><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg><div><b>A real player</b><span>IINA or mpv: 4K, HDR, Dolby Vision</span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-lang"/></svg><div><b>Right audio and subtitles</b><span><a href="#tracks">Anime in Japanese, English subs</a></span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-resume"/></svg><div><b>Continue watching</b><span>Watched at 92%</span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-next"/></svg><div><b>Next episode</b><span>Starts by itself</span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-trailer"/></svg><div><b>Trailers</b><span>In the banner, muted</span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-recap"/></svg><div><b>Recaps</b><span>Last season, from YouTube</span></div></li></ul></div>
-            <div class="fcol"><h3>Beyond the screen</h3><ul><li><svg class="ic" aria-hidden="true"><use href="#i-tv"/></svg><div><b>Play on TV</b><span>DLNA, HDR intact, resumes</span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg><div><b>On your phone</b><span><a href="#phone">Send a film, carry on offline</a></span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-mic"/></svg><div><b>Siri and Shortcuts</b><span>On the Mac</span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-term"/></svg><div><b>The reel command</b><span><a href="#command">Scripts and assistants</a></span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-link"/></svg><div><b>reel:// links</b><span>From any launcher</span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg><div><b>Private</b><span>No accounts or tracking</span></div></li></ul></div>
+            <div class="fcol"><h3>Watch</h3><ul><li><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg><div><b>A real player</b><span>mpv everywhere: 4K, HDR, Dolby Vision</span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-lang"/></svg><div><b>Right audio and subtitles</b><span><a href="#tracks">Anime in Japanese, English subs</a></span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-resume"/></svg><div><b>Continue watching</b><span>Watched at 92%</span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-next"/></svg><div><b>Next episode</b><span>Starts by itself</span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-trailer"/></svg><div><b>Trailers</b><span>In the banner, muted</span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-recap"/></svg><div><b>Recaps</b><span>Last season, from YouTube</span></div></li></ul></div>
+            <div class="fcol"><h3>Beyond the screen</h3><ul><li><svg class="ic" aria-hidden="true"><use href="#i-tv"/></svg><div><b>Play on TV</b><span>DLNA, HDR intact, resumes</span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg><div><b>Move between devices</b><span><a href="#phone">Send a film, carry on offline</a></span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-mic"/></svg><div><b>Siri and Shortcuts</b><span>On the Mac</span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-term"/></svg><div><b>The reel command</b><span><a href="#command">Scripts and assistants</a></span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-link"/></svg><div><b>reel:// links</b><span>From any launcher</span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg><div><b>Private</b><span>No accounts or tracking</span></div></li></ul></div>
           </div>
         </div>
       </section>
@@ -151,29 +173,8 @@
         </div>
       </section>
 
-      <!-- Phones -->
-      <section class="section" id="phone">
-        <div class="shell split">
-          <header class="section__head section__head--left">
-            <h2>Take it with you.</h2>
-            <p>Laptop about to die on a long flight? Send the film to your phone and carry on where you stopped.</p>
-            <ul class="facts">
-              <li><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg> Pair once by scanning a code</li>
-              <li><svg class="ic" aria-hidden="true"><use href="#i-resume"/></svg> Your place, subtitles and artwork travel too</li>
-              <li><svg class="ic" aria-hidden="true"><use href="#i-offline"/></svg> No internet: straight between your devices</li>
-              <li><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg> Encrypted with a key only they hold</li>
-            </ul>
-            <p class="phone__note">Copy or move, with the size and free space shown first. iPhone and Android, between a Mac and a phone for now. An Android phone needs its hotspot on.</p>
-          </header>
-          <div class="phones">
-            <figure class="phone"><img src="img/ios-home.jpg" width="804" height="1748" loading="lazy" alt="Reel on an iPhone: a banner with a title's logo and a Resume button, a Continue Watching row, and shelves of posters" /></figure>
-            <figure class="phone"><img src="img/android-show.jpg" width="804" height="1787" loading="lazy" alt="Pioneer One's page on an Android phone: backdrop and logo, a Resume button, the description and cast, audio and subtitle choices, and episodes" /></figure>
-          </div>
-        </div>
-      </section>
-
       <!-- The reel command -->
-      <section class="section section--alt" id="command">
+      <section class="section" id="command">
         <div class="shell split">
           <header class="section__head section__head--left">
             <h2>Ask for it.</h2>
@@ -201,7 +202,7 @@ Stopped</code></pre>
       <!-- Download -->
       <section class="section section--alt download" id="download">
         <div class="shell">
-          <header class="section__head"><h2>Get Reel</h2><p>Free and open source.</p></header>
+          <header class="section__head"><h2>Get Reel</h2><p>Free and open source, on all five.</p></header>
           <div class="platforms">
             <article class="platform" data-os="mac">
               <h3><svg class="os" aria-hidden="true"><use href="#i-apple"/></svg> macOS</h3>
@@ -243,14 +244,14 @@ winget install Gyan.FFmpeg</code></pre>
               <pre><code>brew install xcodegen
 git clone https://github.com/isaacrowntree/reel
 reel/ios/build.sh device</code></pre>
-              <p class="platform__note">New. Needs Xcode, with your Apple ID added in its settings, and the iPhone plugged in.</p>
+              <p class="platform__note">Needs Xcode, with your Apple ID added in its settings, and the iPhone plugged in.</p>
             </article>
             <article class="platform" data-os="android">
               <h3><svg class="os" aria-hidden="true"><use href="#i-phone"/></svg> Android</h3>
               <p class="platform__sub">Android 8+ · mpv built in</p>
               <pre><code>git clone https://github.com/isaacrowntree/reel
 reel/android/build.sh install</code></pre>
-              <p class="platform__note">New. Needs JDK 17 and the Android SDK, and the phone on USB with debugging on.</p>
+              <p class="platform__note">Needs JDK 17 and the Android SDK, and the phone on USB with debugging on.</p>
             </article>
           </div>
           <p class="download__more">Build it yourself: <a href="https://github.com/isaacrowntree/reel#building">README</a>.</p>
@@ -267,6 +268,6 @@ reel/android/build.sh install</code></pre>
       </div>
     </footer>
 
-    <script src="site.js?v=48412890d8" defer></script>
+    <script src="site.js?v=a42cc53983" defer></script>
   </body>
 </html>
