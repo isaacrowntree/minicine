@@ -33,6 +33,7 @@
       <div class="shell masthead__inner">
         <a class="wordmark" href="./" aria-label="Reel home">Reel</a>
         <nav aria-label="Sections">
+          <a href="#tour">Tour</a>
           <a href="#features">Features</a>
           <a href="#tracks">Audio &amp; subtitles</a>
           <a href="#command">Ask for it</a>
@@ -71,27 +72,54 @@
         </ul>
       </section>
 
-      <!-- Zoom -->
-      <section class="feature feature--video" id="features">
-        <div class="shell feature__grid">
-          <div class="feature__text">
-            <h2>Open a title and it opens.</h2>
-            <p>
-              Its artwork grows out of the row into a page with the description, cast, your progress and every episode, glowing in
-              the title's own colour. After a moment the trailer fades in, muted. Hover over an actor for their photo and IMDb page.
-            </p>
-            <p class="aside">The zoom, the tilting cards and the drifting banner are the Mac's. Turn on Reduce Motion and it all goes calm.</p>
+      <!-- Tour: the window stays put while the chapters scroll past it. Scrolling is never taken over. -->
+      <section class="tour" id="tour" aria-label="A look around Reel">
+        <div class="shell tour__grid">
+          <div class="tour__steps">
+            <article class="step is-on" data-step="0" data-glow="#5f8a4a" data-os="mac">
+              <h2>Open a title and it opens.</h2>
+              <p>The artwork grows out of its row into a page with the description, cast, your progress and every episode, glowing in the title's own colour.</p>
+              <p class="aside">The zoom and the tilting cards are the Mac's. Reduce Motion turns them off.</p>
+              <figure class="window step__shot"><div class="window__bar" aria-hidden="true"><i></i><i></i><i></i></div>
+                <video src="img/zoom-2.mp4" poster="img/zoom-2-poster.jpg" muted loop playsinline preload="none" aria-label="Opening Night of the Living Dead: the card's artwork grows into its page"></video></figure>
+            </article>
+            <article class="step" data-step="1" data-glow="#7d8a5a" data-os="mac">
+              <h2>Every film gets its page.</h2>
+              <p>What's in the file (4K, HDR, 5.1), who made it, the IMDb rating and awards. Wait a moment and the artwork becomes the trailer.</p>
+              <figure class="window step__shot"><div class="window__bar" aria-hidden="true"><i></i><i></i><i></i></div>
+                <img src="img/macos-film.jpg" width="1600" height="1348" loading="lazy" alt="Night of the Living Dead's page with 4K, HDR10, 10-bit and 5.1 badges, an IMDb rating, description, cast, director and writers" /></figure>
+            </article>
+            <article class="step" data-step="2" data-glow="#4b6f8c" data-os="mac">
+              <h2>Shows know where you're up to.</h2>
+              <p>Continue S1 · E3 is one click. Every episode has its still, air date and rating, and your audio and subtitle choice holds for the whole release.</p>
+              <figure class="window step__shot"><div class="window__bar" aria-hidden="true"><i></i><i></i><i></i></div>
+                <img src="img/macos-show.jpg" width="1020" height="1821" loading="lazy" alt="Pioneer One's page: logo, Continue S1 · E3, cast, audio and subtitle pickers, and the episode list" /></figure>
+            </article>
+            <article class="step" data-step="3" data-glow="#b0303a" data-os="linux">
+              <h2>The same on Windows and Linux.</h2>
+              <p>Native apps with the same wall, pages, trailers and Play on TV. Hover over an actor for their photo and IMDb page.</p>
+              <figure class="window step__shot"><div class="window__bar window__bar--gnome" aria-hidden="true"><i></i><i></i><i></i></div>
+                <img src="img/linux-details.jpg" width="1500" height="940" loading="lazy" alt="The Linux app in a GNOME window: Charade's page with a card for Cary Grant" /></figure>
+            </article>
           </div>
-          <figure class="window window--video">
-            <div class="window__bar" aria-hidden="true"><i></i><i></i><i></i></div>
-            <video src="img/zoom-2.mp4" poster="img/zoom-2-poster.jpg" autoplay muted loop playsinline preload="metadata"
-                   aria-label="Opening Night of the Living Dead: the card's artwork grows into the details page"></video>
-          </figure>
+          <div class="tour__stage" aria-hidden="true">
+            <div class="tour__glow"></div>
+            <figure class="window tour__window" data-os="mac">
+              <div class="window__bar"><i></i><i></i><i></i></div>
+              <div class="tour__shots">
+                <video class="shot is-on" data-step="0" src="img/zoom-2.mp4" poster="img/zoom-2-poster.jpg" muted loop playsinline preload="metadata"></video>
+                <img class="shot" data-step="1" src="img/macos-film.jpg" width="1600" height="1348" loading="lazy" alt="Night of the Living Dead's page with 4K, HDR10, 10-bit and 5.1 badges, an IMDb rating, description, cast, director and writers" />
+                <img class="shot" data-step="2" src="img/macos-show.jpg" width="1020" height="1821" loading="lazy" alt="Pioneer One's page: logo, Continue S1 · E3, cast, audio and subtitle pickers, and the episode list" />
+                <img class="shot" data-step="3" src="img/linux-details.jpg" width="1500" height="940" loading="lazy" alt="The Linux app in a GNOME window: Charade's page with a card for Cary Grant" />
+              </div>
+            </figure>
+            <ol class="tour__dots"><li class=is-on></li><li></li><li></li><li></li></ol>
+          </div>
         </div>
       </section>
 
       <!-- What it does, grouped the way you use it -->
-      <section class="programme" aria-labelledby="programme-title">
+      <section class="programme" id="features" aria-labelledby="programme-title">
         <div class="shell">
           <h2 class="section-title" id="programme-title">Choose your folders. Reel does the rest.</h2>
 
@@ -162,23 +190,6 @@
             <div class="picks__row" role="row"><span role="cell">Two unlabelled audio tracks</span><span role="cell"><span class="warn">Asks you once</span></span></div>
             <div class="picks__row" role="row"><span role="cell">English film</span><span role="cell">As the file says</span></div>
             <p class="picks__foot">The same choices on every platform: a test suite checks the Mac app and the Windows and Linux apps against each other.</p>
-          </div>
-        </div>
-      </section>
-
-      <!-- Screens -->
-      <section class="screens">
-        <div class="shell screens__grid">
-          <figure class="window"><div class="window__bar" aria-hidden="true"><i></i><i></i><i></i></div>
-            <img src="img/macos-show.jpg" width="1020" height="1821" loading="lazy" alt="Pioneer One's page: logo, Continue S1 · E3, cast and genres, audio and subtitle pickers, and six episodes with names, air dates, descriptions and watched ticks" />
-            <figcaption>A show: where you're up to, and every episode.</figcaption></figure>
-          <div class="screens__stack">
-            <figure class="window"><div class="window__bar" aria-hidden="true"><i></i><i></i><i></i></div>
-              <img src="img/macos-film.jpg" width="1600" height="1348" loading="lazy" alt="Night of the Living Dead's page with 4K, HDR10, 10-bit and 5.1 badges, an IMDb rating, description, cast, director, writers and awards" />
-              <figcaption>A film: what's in the file, and who made it.</figcaption></figure>
-            <figure class="window window--linux"><div class="window__bar window__bar--gnome" aria-hidden="true"><i></i><i></i><i></i></div>
-              <img src="img/linux-details.jpg" width="1500" height="940" loading="lazy" alt="The Linux app in a GNOME window: Charade's page with its IMDb rating, and a card for Cary Grant with his photo and IMDb link" />
-              <figcaption>On Linux it's a native GTK 4 app. Hover over an actor for their card.</figcaption></figure>
           </div>
         </div>
       </section>

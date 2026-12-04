@@ -31,10 +31,33 @@
   else if (os === "mac") { btn.textContent = "Get it for Mac"; btn.href = "#download"; note.textContent = "Builds from source in one command (about a minute). Plays in IINA."; }
   document.querySelector(`.platform[data-os="${os}"]`)?.classList.add("current");
 
-  // Pause the demo video when it's off screen.
-  const v = document.querySelector("video");
-  if (v && "IntersectionObserver" in window) {
-    if (reduce) { v.removeAttribute("autoplay"); v.pause(); v.controls = true; }
-    else new IntersectionObserver(([e]) => (e.isIntersecting ? v.play().catch(() => {}) : v.pause())).observe(v);
+  // Tour: whichever chapter crosses the middle of the screen picks the window's screenshot.
+  const steps = [...document.querySelectorAll(".step")];
+  const shots = [...document.querySelectorAll(".shot")];
+  const dots = [...document.querySelectorAll(".tour__dots li")];
+  const tourWin = document.querySelector(".tour__window");
+  if (steps.length && "IntersectionObserver" in window) {
+    const show = (n) => {
+      steps.forEach((s, i) => s.classList.toggle("is-on", i === n));
+      shots.forEach((s, i) => s.classList.toggle("is-on", i === n));
+      dots.forEach((d, i) => d.classList.toggle("is-on", i === n));
+      tourWin.dataset.os = steps[n].dataset.os;
+      document.querySelector(".tour__glow").style.backgroundColor = steps[n].dataset.glow;
+    };
+    const io = new IntersectionObserver((es) => es.forEach((e) => e.isIntersecting && show(+e.target.dataset.step)),
+      { rootMargin: "-45% 0px -45% 0px" });
+    steps.forEach((s) => io.observe(s));
   }
+
+  // Videos play only while on screen (and the tour's only while its chapter is showing); Reduce Motion keeps them still.
+  document.querySelectorAll("video").forEach((v) => {
+    if (reduce) { v.controls = true; return; }
+    if (!("IntersectionObserver" in window)) return;
+    new IntersectionObserver(([e]) => {
+      const live = e.isIntersecting && (!v.classList.contains("shot") || v.classList.contains("is-on"));
+      live ? v.play().catch(() => {}) : v.pause();
+    }).observe(v);
+  });
+  if (!reduce) new MutationObserver(() => shots.forEach((v) => v.tagName === "VIDEO" && (v.classList.contains("is-on") ? v.play().catch(() => {}) : v.pause())))
+    .observe(document.querySelector(".tour__shots") || document.body, { subtree: true, attributes: true, attributeFilter: ["class"] });
 })();
