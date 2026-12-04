@@ -109,6 +109,35 @@ import Foundation
         case "api":
             ApiServer.shared.enabled = r["on"] as? Bool ?? true
             return ["ok": true, "running": ApiServer.shared.running, "endpoint": ApiServer.endpoint, "error": ApiServer.shared.error as Any? ?? NSNull()]
+        case "devices":
+            let d = Devices.shared
+            return ["ok": true, "device": d.id, "code": d.pairingCode ?? NSNull(), "port": d.port.map { Int($0) } ?? NSNull(),
+                    "peers": d.peers.map { ["id": $0.id, "name": $0.name, "nearby": d.isNearby($0)] as [String: Any] },
+                    "jobs": d.jobs.map { j in
+                        ["title": j.title, "incoming": j.incoming, "move": j.move, "done": j.done, "total": j.total, "line": j.summary,
+                         "state": j.state == .running ? "running" : j.state == .finished ? "finished" : "failed"] as [String: Any] }]
+        case "pair-start": return ["ok": true, "code": Devices.shared.startPairing()]
+        case "pair-join":
+            do { let p = try await Devices.shared.join(code: r["code"] as? String ?? ""); return ["ok": true, "peer": p.id] }
+            catch { return ["ok": false, "error": error.localizedDescription] }
+        case "device-library":
+            guard let peer = Devices.shared.peers.first(where: { $0.id == r["peer"] as? String }) else { return ["ok": false, "error": "no such device"] }
+            do {
+                let titles = try await Devices.shared.library(of: peer)
+                return ["ok": true, "free": Devices.shared.free[peer.id] ?? NSNull(),
+                        "titles": titles.map { ["title": $0.title, "type": $0.type, "size": $0.size, "ids": $0.ids] as [String: Any] }]
+            } catch { return ["ok": false, "error": error.localizedDescription] }
+        case "send", "fetch":
+            guard let peer = Devices.shared.peers.first(where: { $0.id == r["peer"] as? String }) else { return ["ok": false, "error": "no such device"] }
+            let move = r["move"] as? Bool ?? false
+            if r["cmd"] as? String == "send" {
+                let list = (r["paths"] as? [String] ?? []).compactMap { lib.item(atPath: $0) }
+                guard !list.isEmpty else { return ["ok": false, "error": "no such item"] }
+                Devices.shared.send(list, title: list[0].title, to: peer, move: move)
+            } else {
+                Devices.shared.fetch(r["ids"] as? [String] ?? [], title: r["title"] as? String ?? "Videos", from: peer, move: move)
+            }
+            return ["ok": true]
         case "quit": return ["ok": true]
         default: return ["ok": false, "error": "unknown command"]
         }

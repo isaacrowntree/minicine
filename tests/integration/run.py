@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Reel's integration tests: the player (IINA / mpv) and Play on TV (go2tv), written once for macOS, Windows and Linux.
+"""Reel's integration tests: the player, Play on TV (go2tv) and moving videos between devices, written once for
+macOS, Windows, Linux, the iPhone app and the Android app.
 
 Drives a Reel through its test driver (PROTOCOL.md) against generated test videos (tests/make-fixtures.sh) and a fake
 DLNA TV (tests/fake-tv/fake_tv.py). Standard library only.
@@ -7,12 +8,17 @@ DLNA TV (tests/fake-tv/fake_tv.py). Standard library only.
   python3 tests/integration/run.py                      # this platform's Reel; player and TV tests
   python3 tests/integration/run.py --only cast          # just Play on TV (or: --only player)
   python3 tests/integration/run.py --reel "dotnet core/Reel.Cli/bin/Release/net10.0/reel-cli.dll --driver"
+  python3 tests/integration/run.py --reel ios           # the iPhone app in the booted Simulator (ios/build.sh sim first)
+  python3 tests/integration/run.py --reel android       # the Android app on the running emulator (android/build.sh first)
+
+The phone apps run the same player tests, then pass videos to and from a Mac Reel in both directions. They work in
+a scratch library inside the app (PROTOCOL.md), which is removed afterwards.
 
 On macOS the player tests open IINA (muted, windowed) for about half a minute. Nothing here touches the real
 library, settings, player socket or a real TV: the driver runs in a scratch REEL_DATA and casts only to the fake TV.
 Needs ffmpeg (fixtures), and go2tv for the TV tests (skipped, and reported, without it).
 """
-import argparse, json, os, queue, shutil, socket, subprocess, sys, tempfile, threading, time, urllib.parse, urllib.request
+import argparse, json, os, queue, shlex, shutil, socket, subprocess, sys, tempfile, threading, time, urllib.parse, urllib.request
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 IS_MAC, IS_WIN = sys.platform == "darwin", os.name == "nt"
@@ -20,7 +26,19 @@ IS_MAC, IS_WIN = sys.platform == "darwin", os.name == "nt"
 
 # ---------- the driver ----------
 
+class HostFiles:
+    """The files of a Reel that runs on this computer (the iPhone Simulator included)."""
+    def read(self, p): return open(p, "rb").read()
+    def write(self, p, data): open(p, "wb").write(data)
+    def exists(self, p): return os.path.exists(p)
+    def size(self, p): return os.path.getsize(p)
+    def mtime(self, p): return os.path.getmtime(p)
+
+
 class Reel:
+    fs = HostFiles()
+    link = None         # set when the two Reels can't find each other by themselves (the Android emulator)
+
     def __init__(self, cmd, env):
         self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                   env=env, text=True, encoding="utf-8", bufsize=1)
@@ -57,6 +75,200 @@ class Reel:
             self.p.wait(10)
         except subprocess.TimeoutExpired:
             self.p.kill()
+
+
+class Remote(Reel):
+    """A phone app's driver: the same JSON lines, over a local TCP port."""
+    def __init__(self, port, fs=None, link=None):
+        end = time.time() + 60
+        while True:
+            try:
+                self.s = socket.create_connection(("127.0.0.1", port), timeout=2)
+                self.s.settimeout(None)
+                self.f = self.s.makefile("rw", encoding="utf-8", newline="\n")
+                self.n = 0
+                self.replies = None
+                self.fs, self.link = fs or HostFiles(), link
+                if self._ask("hello", 5).get("ok"):
+                    return
+            except (OSError, AssertionError, ValueError):
+                pass
+            if time.time() > end:
+                raise AssertionError("the phone app's test driver never answered. Is a debug build installed?")
+            time.sleep(0.5)
+
+    def _ask(self, cmd, timeout, **kw):
+        self.n += 1
+        self.s.settimeout(timeout)
+        try:
+            self.f.write(json.dumps({"id": self.n, "cmd": cmd, **kw}) + "\n")
+            self.f.flush()
+            while True:
+                line = self.f.readline()
+                if not line:
+                    raise AssertionError(f"the app closed the connection during {cmd}")
+                r = json.loads(line)
+                if r.get("id") == self.n:
+                    return r
+        except socket.timeout:
+            raise AssertionError(f"no reply to {cmd} in {timeout}s")
+
+    def __call__(self, cmd, timeout=150, **kw):
+        return self._ask(cmd, timeout, **kw)
+
+    def close(self):
+        try:
+            self("quit", timeout=10)
+            self.s.close()
+        except Exception:
+            pass
+
+
+def sh(*cmd, check=True, **kw):
+    r = subprocess.run(list(cmd), capture_output=True, **kw)
+    if check and r.returncode:
+        raise AssertionError(f"{' '.join(cmd[:4])}… failed: {r.stderr.decode(errors='replace').strip() or r.stdout.decode(errors='replace').strip()}")
+    return r.stdout
+
+
+class Simulator:
+    """Reel for iPhone in the booted iOS Simulator. Its files are on this Mac, and it shares the Mac's network."""
+    APP = "com.isaacrowntree.reel"
+    platform = "ios"
+
+    def __init__(self):
+        built = os.path.join(ROOT, "ios", "build", "dd", "Build", "Products", "Debug-iphonesimulator", "Reel.app")
+        if os.path.isdir(built):
+            sh("xcrun", "simctl", "install", "booted", built)
+        try:
+            box = sh("xcrun", "simctl", "get_app_container", "booted", self.APP, "data").decode().strip()
+        except AssertionError:
+            raise SystemExit("Reel isn't installed in the booted Simulator. Run ios/build.sh sim first.")
+        self.scratch = os.path.join(box, "tmp", "reel-driver")
+
+    def start(self, fixtures=None):
+        self.stop()
+        videos = os.path.join(self.scratch, "videos")
+        if fixtures:
+            shutil.copytree(fixtures, videos)       # keeps each file's date, as the tests expect
+        else:
+            os.makedirs(videos)
+        port = free_port()
+        sh("xcrun", "simctl", "launch", "booted", self.APP, env={**os.environ, "SIMCTL_CHILD_REEL_DRIVER": str(port)})
+        return Remote(port)
+
+    def stop(self):
+        sh("xcrun", "simctl", "terminate", "booted", self.APP, check=False)
+        shutil.rmtree(self.scratch, ignore_errors=True)
+
+
+class AdbFiles:
+    def __init__(self, adb): self.adb = adb
+    def _sh(self, script): return sh(*self.adb, "shell", script, check=False).decode().strip()
+    def read(self, p): return sh(*self.adb, "exec-out", "cat " + shlex.quote(p))
+    def exists(self, p): return self._sh(f"[ -e {shlex.quote(p)} ] && echo yes") == "yes"
+    def size(self, p): return int(self._sh(f"stat -c %s {shlex.quote(p)}"))
+    def mtime(self, p): return int(self._sh(f"stat -c %Y {shlex.quote(p)}"))
+    def write(self, p, data):
+        with tempfile.NamedTemporaryFile(delete=False) as t:
+            t.write(data)
+        sh(*self.adb, "push", t.name, p)
+        os.unlink(t.name)
+
+
+class Emulator:
+    """Reel for Android on the running emulator (or a phone on USB). Files go over adb. The emulator's network is
+    private, so the suite tells each side where the other is (`link`): the Mac through a Bonjour record that leads to
+    a forwarded port, the phone by the address the emulator has for this computer."""
+    APP = "com.isaacrowntree.reel"
+    platform = "android"
+
+    def __init__(self):
+        exe = os.path.join(os.environ.get("ANDROID_HOME", os.path.expanduser("~/Library/Android/sdk")), "platform-tools", "adb")
+        self.adb = [exe if os.path.exists(exe) else "adb"]
+        apk = os.path.join(ROOT, "android", "app", "build", "outputs", "apk", "debug", "app-debug.apk")
+        if os.path.exists(apk):
+            sh(*self.adb, "install", "-r", apk)
+        elif self.APP not in sh(*self.adb, "shell", "pm", "list", "packages", self.APP).decode():
+            raise SystemExit("Reel isn't installed on the Android device. Run android/build.sh install first.")
+        self.fs = AdbFiles(self.adb)
+        self.base = f"/storage/emulated/0/Android/data/{self.APP}/cache/driver"
+        if not self.fs.exists(os.path.dirname(self.base)):      # the app makes its own folders the first time it opens
+            sh(*self.adb, "shell", "am", "start", "-W", "-n", f"{self.APP}/.MainActivity")
+            until(lambda: self.fs.exists(os.path.dirname(self.base)), 20, "the Android app never made its folders")
+        self.port = self.advert = self.bridge = None
+
+    def start(self, fixtures=None):
+        self.stop()
+        sh(*self.adb, "shell", f"mkdir -p {self.base}/videos")
+        if fixtures:
+            sh(*self.adb, "push", os.path.join(fixtures, "."), f"{self.base}/videos/")
+        self.port = free_port()
+        sh(*self.adb, "shell", f"echo {self.port} > {self.base}/port")
+        sh(*self.adb, "forward", f"tcp:{self.port}", f"tcp:{self.port}")
+        sh(*self.adb, "shell", "am", "start", "-n", f"{self.APP}/.MainActivity")
+        return Remote(self.port, self.fs, self)
+
+    def stop(self):
+        sh(*self.adb, "shell", "am", "force-stop", self.APP, check=False)
+        sh(*self.adb, "shell", f"rm -rf {self.base}", check=False)
+        for p in (self.port, self.bridge):
+            if p:
+                sh(*self.adb, "forward", "--remove", f"tcp:{p}", check=False)
+        if self.advert:
+            self.advert.kill()
+            self.relay.close()
+        self.port = self.advert = self.bridge = None
+
+    # --- telling the two where each other is ---
+
+    def announce(self, phone):
+        """Lets the Mac find the phone: its listening port forwarded here, and announced the way the phone would."""
+        if self.advert:
+            return
+        d = until(lambda: (lambda d: d if d.get("port") else None)(phone("devices")), 10, "the phone isn't listening for other devices")
+        self.bridge = free_port()
+        sh(*self.adb, "forward", f"tcp:{self.bridge}", f"tcp:{d['port']}")
+        # adb only forwards from this computer's loopback address, and Bonjour hands the Mac its network address:
+        # a small relay listens there and passes the bytes on.
+        relay = socket.socket(socket.AF_INET6)                  # IPv4 and IPv6: the Mac may try either first
+        relay.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+        relay.bind(("::", 0))
+        relay.listen(8)
+        self.relay = relay
+
+        def pipe(a, b):
+            try:
+                while True:
+                    data = a.recv(1 << 16)
+                    if not data:
+                        break
+                    b.sendall(data)
+            except OSError:
+                pass
+            for x in (a, b):
+                try:
+                    x.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+
+        def serve():
+            while True:
+                try:
+                    c, _ = relay.accept()
+                    up = socket.create_connection(("127.0.0.1", self.bridge))
+                except OSError:
+                    return
+                threading.Thread(target=pipe, args=(c, up), daemon=True).start()
+                threading.Thread(target=pipe, args=(up, c), daemon=True).start()
+        threading.Thread(target=serve, daemon=True).start()
+        self.advert = subprocess.Popen(["dns-sd", "-R", d["device"], "_reel._tcp", "local", str(relay.getsockname()[1])],
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def address(self, mac):
+        """Where the phone finds the Mac: 10.0.2.2 is the emulator's name for this computer."""
+        port = until(lambda: mac("devices").get("port"), 10, "the Mac isn't listening for other devices")
+        return f"10.0.2.2:{port}"
 
 
 class FakeTV:
@@ -129,6 +341,7 @@ class Skip(Exception):
 class Suite:
     def __init__(self, reel, fixtures, tv=None, command=None, env=None):
         self.r, self.fx, self.tv, self.command, self.env = reel, fixtures, tv, command, env
+        self.platform = reel("hello")["platform"]
         self.items = {os.path.basename(i["path"]): i for i in reel("library")["items"]}
 
     def path(self, name):
@@ -154,7 +367,7 @@ class Suite:
 
     @test("player: plays with the chosen audio and subtitles set")
     def t_play(self):
-        if display_asleep():
+        if self.platform == "macos" and display_asleep():
             raise Skip("the Mac's display is asleep, and IINA won't open files until it wakes")
         p = self.path("[GroupA] Dub Default Show - 01.mkv")
         self.r("play", path=p, fromStart=True)
@@ -484,10 +697,115 @@ class ApiSuite(Suite):
         until(lambda: "cast" not in cmd.json("status", path="/api/status")[1], 15, "cast still in status")
 
 
+class DevicesSuite(ApiSuite):
+    """Two Reels on this computer (each with its own scratch data and folder) pair and pass videos to each other."""
+    other = None        # the second Reel
+    other_dir = None    # its (empty) library folder
+    peer = None         # its device id, as the first Reel knows it
+
+    def need_pair(self):
+        if not DevicesSuite.peer:
+            raise Skip("the two Reels didn't pair (see above)")
+
+    def job(self, reel, secs=60):
+        """Waits for a Reel's latest transfer to finish; returns it."""
+        def done():
+            jobs = reel("devices")["jobs"]
+            return jobs[-1] if jobs and jobs[-1]["state"] != "running" else None
+        j = until(done, secs, lambda: f"transfer never finished: {reel('devices')['jobs']}")
+        assert j["state"] == "finished", j
+        return j
+
+    def pair(self, shower, joiner):
+        """One shows a code, the other joins with it (a wrong code first). Returns the joiner's id as the shower knows it."""
+        code = shower("pair-start")["code"]
+        assert len(code) == 16, code
+        how = {}
+        if shower.link:                     # an Android emulator: the Mac has to be shown where it is
+            shower.link.announce(shower)
+            until(lambda: True if shower.link.advert.poll() is None else None, 2, "couldn't announce the phone")
+            time.sleep(2)
+        if joiner.link:
+            how = {"addr": joiner.link.address(shower)}
+        bad = joiner("pair-join", code="0000-0000-0000-0000", **how)
+        assert not bad["ok"], bad
+        assert not shower("devices")["peers"], "a wrong code paired"
+        joined = joiner("pair-join", code=code.lower(), **how)
+        assert joined["ok"], joined
+        mine = until(lambda: shower("devices")["peers"], 10, "the first Reel never saw the pairing")
+        assert shower("devices")["code"] is None, "the code should stop working once used"
+        if joiner.link:
+            joiner.link.announce(joiner)
+        if shower.link:
+            assert shower("peer-address", peer=mine[0]["id"], addr=shower.link.address(joiner))["ok"]
+        return mine[0]["id"]
+
+    def theirs(self, name):
+        return {os.path.basename(i["path"]): i for i in self.other("library")["items"]}.get(name)
+
+    @test("devices: two Reels pair with a code, and a wrong code is refused")
+    def t_pair(self):
+        if self.platform not in ("macos", "ios", "android"):
+            raise Skip("moving videos between devices is in the Mac and phone apps so far")
+        DevicesSuite.peer = self.pair(self.r, self.other)
+        until(lambda: self.r("devices")["peers"][0]["nearby"] and self.other("devices")["peers"][0]["nearby"], 15, "paired Reels never saw each other nearby")
+
+    @test("devices: a copy arrives identical, with where you left off")
+    def t_copy(self):
+        self.need_pair()
+        name = "English Film (1994) 1080p.mkv"
+        assert self.r("set-resume", path=self.path(name), seconds=12.0)["ok"]
+        assert self.r("send", paths=[self.path(name)], peer=DevicesSuite.peer, move=False)["ok"]
+        self.job(self.r)
+        got = until(lambda: self.theirs(name), 20, "the copy never appeared in the other library")
+        assert self.other.fs.read(got["path"]) == self.r.fs.read(self.path(name)), "the copy differs from the original"
+        assert abs(got["resume"] - 12) < 0.01 and got["title"] == "English Film", got
+        assert self.r.fs.exists(self.path(name)), "a copy must leave the original"
+
+    @test("devices: an interrupted transfer carries on from the bytes already there")
+    def t_resume_transfer(self):
+        self.need_pair()
+        name = "Foreign Default Subs (2025) 1080p.mkv"
+        src = self.path(name)
+        data = self.r.fs.read(src)
+        part = os.path.join(DevicesSuite.other_dir, f".{name}.{len(data)}-{int(self.r.fs.mtime(src))}.reelpart")
+        self.other.fs.write(part, data[:len(data) // 2])
+        assert self.r("send", paths=[src], peer=DevicesSuite.peer, move=False)["ok"]
+        self.job(self.r)
+        got = until(lambda: self.theirs(name), 20, "the file never appeared")
+        assert self.other.fs.read(got["path"]) == data, "the resumed file differs"
+        assert not self.other.fs.exists(part), "the partial file was left behind"
+
+    @test("devices: a move takes the file off the sender once it has arrived")
+    def t_move(self):
+        self.need_pair()
+        name = "[GroupA] Dub Default Show - 02.mkv"
+        src = self.path(name)
+        size = self.r.fs.size(src)
+        assert self.r("send", paths=[src], peer=DevicesSuite.peer, move=True)["ok"]
+        self.job(self.r)
+        got = until(lambda: self.theirs(name), 20, "the file never appeared")
+        assert self.other.fs.size(got["path"]) == size and (got["audio"], got["sub"]) == (2, 2), got
+        until(lambda: not self.r.fs.exists(src), 10, "the original is still there after a move")
+
+    @test("devices: the other library can be browsed, and a title brought back")
+    def t_fetch(self):
+        self.need_pair()
+        name = "[GroupA] Dub Default Show - 02.mkv"
+        lib = self.r("device-library", peer=DevicesSuite.peer)
+        assert lib["ok"] and lib["free"] > 0, lib
+        show = next(t for t in lib["titles"] if t["type"] == "show")
+        assert self.r("fetch", ids=show["ids"], title=show["title"], peer=DevicesSuite.peer, move=True)["ok"]
+        self.job(self.r)
+        until(lambda: self.r.fs.exists(self.path(name)), 10, "the file never came back")
+        until(lambda: not self.theirs(name), 20, "the other Reel kept its copy after a move")
+
+
 PLAYER = ["t_library", "t_play", "t_position", "t_pause", "t_next", "t_stop"]
 CAST = ["t_tvs", "t_cast_plays", "t_cast_controls", "t_cast_stop", "t_cast_anime", "t_cast_resume",
         "t_cast_remote_stop", "t_cast_watched", "t_cast_reject", "t_cast_unreachable", "t_cast_twice"]
 API = ["t_api_on", "t_api_read", "t_api_actions", "t_api_guard", "t_api_cast"]
+DEVICES = ["t_pair", "t_copy", "t_resume_transfer", "t_move", "t_fetch"]
 
 
 def display_asleep():
@@ -515,16 +833,95 @@ def default_reel():
     return ["dotnet", dll, "--driver"]
 
 
+def run_tests(suite, names):
+    failed = skipped = 0
+    for n in names:
+        f = getattr(suite, n)
+        t0 = time.time()
+        try:
+            f()
+            print(f"PASS  {f.test_name}  ({time.time() - t0:.1f}s)")
+        except Skip as e:
+            skipped += 1
+            print(f"SKIP  {f.test_name}: {e}")
+        except Exception as e:
+            failed += 1
+            print(f"FAIL  {f.test_name}\n      {e}")
+    return failed, skipped
+
+
+def phone_main(kind, only, fixtures):
+    """The phone apps: the player tests on the phone, then videos passed between it and a Mac Reel, each way round."""
+    phone = Simulator() if kind == "ios" else Emulator()
+    total = failed = skipped = 0
+    mac = mac_data = app = None
+
+    def a_mac(folder_has_videos):
+        nonlocal mac, mac_data
+        mac_data = os.path.realpath(tempfile.mkdtemp(prefix="reel-it-mac-"))
+        videos = os.path.join(mac_data, "videos")
+        shutil.copytree(fixtures, videos) if folder_has_videos else os.makedirs(videos)
+        env = {**os.environ, "REEL_DATA": mac_data, "REEL_DIRS": videos, "REEL_CONTROL": os.path.join(mac_data, "c.sock"),
+               "REEL_WATCH_LATER": os.path.join(mac_data, "watch_later")}
+        mac = Reel(default_reel(), env)
+        mac("library")
+        return videos
+
+    def finish():
+        nonlocal mac, app
+        if app:
+            app.close()
+        if mac:
+            mac.close()
+            shutil.rmtree(mac_data, ignore_errors=True)
+        mac = app = None
+
+    def go(suite, names):
+        nonlocal total, failed, skipped
+        f, s = run_tests(suite, names)
+        total, failed, skipped = total + len(names), failed + f, skipped + s
+
+    try:
+        app = phone.start(fixtures)
+        hello = app("hello")
+        print(f"Reel on {hello['platform']}, player {hello['player']}\n")
+        Suite.played = False
+        suite = DevicesSuite(app, hello["root"])
+        go(suite, ["t_library"] + (PLAYER[1:] if only in (None, "player") else []))
+        if only in (None, "devices"):
+            if not IS_MAC:
+                raise SystemExit("the device tests pair the phone with Reel for Mac, so they run on a Mac")
+            print("\nThe phone sends to a Mac:")
+            DevicesSuite.peer, DevicesSuite.other_dir = None, a_mac(False)
+            DevicesSuite.other = mac
+            go(suite, DEVICES)
+            finish()
+            print("\nA Mac sends to the phone:")
+            app = phone.start()
+            videos = a_mac(True)
+            DevicesSuite.peer, DevicesSuite.other, DevicesSuite.other_dir = None, app, app("hello")["root"]
+            go(DevicesSuite(mac, videos), DEVICES)
+    finally:
+        finish()
+        phone.stop()
+    print(f"\n{total - failed - skipped} passed, {failed} failed, {skipped} skipped ({kind})")
+    sys.exit(1 if failed else 0)
+
+
 def main():
     import urllib.parse  # noqa: F401  (used in tests)
     ap = argparse.ArgumentParser()
-    ap.add_argument("--reel", help="driver command (default: this platform's Reel)")
-    ap.add_argument("--only", choices=["player", "cast", "api"])
+    ap.add_argument("--reel", help="driver command (default: this platform's Reel), or `ios` / `android` for the phone apps")
+    ap.add_argument("--only", choices=["player", "cast", "api", "devices"])
     args = ap.parse_args()
 
     fixtures = os.path.join(ROOT, "tests", ".fixtures")
     print("Making test videos…")
     subprocess.run(["bash", os.path.join(ROOT, "tests", "make-fixtures.sh"), fixtures], check=True, stdout=subprocess.DEVNULL)
+    if args.reel in ("ios", "android"):
+        if args.only in ("cast", "api"):
+            raise SystemExit("the phone apps have no Play on TV and no reel command")
+        return phone_main(args.reel, args.only, fixtures)
     data = tempfile.mkdtemp(prefix="reel-it-")
     env = {**os.environ, "REEL_DATA": data, "REEL_DIRS": fixtures,
            "REEL_PLAYER_ARGS": "--mpv-mute=yes" if IS_MAC else "--vo=null --ao=null --force-window=no",
@@ -539,25 +936,28 @@ def main():
     print(f"Reel on {hello['platform']}, player {hello['player']}, go2tv {hello.get('go2tv') or 'not installed'}\n")
 
     only = args.only
-    names = ["t_library"] + (PLAYER[1:] if only in (None, "player") else []) + (CAST if only in (None, "cast") else []) + (API if only in (None, "api") else [])
+    names = ["t_library"] + (PLAYER[1:] if only in (None, "player") else []) + (CAST if only in (None, "cast") else []) + (API if only in (None, "api") else []) \
+        + (DEVICES if only in (None, "devices") and hello["platform"] == "macos" else [])
+    other = other_data = None
     failed = skipped = 0
     try:
+        if "t_pair" in names:
+            # A second Reel with nothing in its library, for the first to pair with.
+            other_data = tempfile.mkdtemp(prefix="reel-it2-")
+            DevicesSuite.other_dir = os.path.join(other_data, "videos")
+            os.makedirs(DevicesSuite.other_dir)
+            env2 = {**env, "REEL_DATA": other_data, "REEL_DIRS": DevicesSuite.other_dir, "REEL_CONTROL": os.path.join(other_data, "c.sock"),
+                    "REEL_WATCH_LATER": os.path.join(other_data, "watch_later")}
+            other = DevicesSuite.other = Reel(cmd, env2)
+            other("library")
         # The reel command: the same program without --driver.
-        s = ApiSuite(reel, fixtures, tv, [c for c in cmd if c != "--driver"], env)
-        for n in names:
-            f = getattr(s, n)
-            t0 = time.time()
-            try:
-                f()
-                print(f"PASS  {f.test_name}  ({time.time() - t0:.1f}s)")
-            except Skip as e:
-                skipped += 1
-                print(f"SKIP  {f.test_name}: {e}")
-            except Exception as e:
-                failed += 1
-                print(f"FAIL  {f.test_name}\n      {e}")
+        s = DevicesSuite(reel, fixtures, tv, [c for c in cmd if c != "--driver"], env)
+        failed, skipped = run_tests(s, names)
     finally:
         reel.close()
+        if other:
+            other.close()
+            shutil.rmtree(other_data, ignore_errors=True)
         if tv:
             tv.close()
         shutil.rmtree(data, ignore_errors=True)

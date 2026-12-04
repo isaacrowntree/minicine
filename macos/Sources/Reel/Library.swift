@@ -44,29 +44,9 @@ enum Shell {
     }
 }
 
-actor AsyncSemaphore {
-    private var count: Int
-    private var waiters: [CheckedContinuation<Void, Never>] = []
-    init(_ n: Int) { count = n }
-    func wait() async {
-        if count > 0 { count -= 1; return }
-        await withCheckedContinuation { waiters.append($0) }
-    }
-    func signal() {
-        if waiters.isEmpty { count += 1 } else { waiters.removeFirst().resume() }
-    }
-}
-
-struct FileEntry: Sendable {
-    let url: URL
-    let size: Int64
-    let mtime: Double
-    let created: Date
-    var key: String { "\(url.path)|\(size)|\(Int(mtime))" }
-}
 
 @MainActor @Observable
-final class Library {
+final class Library: TransferHost {
     private(set) var items: [Item] = []
     private(set) var titles: [Title] = []
     private(set) var scanning = false
@@ -103,8 +83,6 @@ final class Library {
     @ObservationIgnored private var metaRunning = false
     @ObservationIgnored private var toastTask: Task<Void, Never>?
 
-    nonisolated static let videoExt: Set<String> = ["mkv", "mp4", "m4v", "mov", "avi", "webm", "ts", "m2ts", "wmv", "flv"]
-    static let minSeconds = 30.0
 
     init() {
         // REEL_DIRS=a:b overrides the saved folders for this run only (used for testing).
@@ -134,6 +112,8 @@ final class Library {
         }
         signal(SIGPIPE, SIG_IGN)
         player.lib = self
+        Devices.shared.host = self
+        Devices.shared.apply()
         Task {
             await scan()
             startWatching()
@@ -207,28 +187,6 @@ final class Library {
         }
     }
 
-    nonisolated static func walk(_ roots: [URL]) -> [FileEntry] {
-        var out: [FileEntry] = []
-        let keys: [URLResourceKey] = [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey, .creationDateKey]
-        let skip = try! NSRegularExpression(pattern: #"^(node_modules|\.git|\.Trash)$|\.(photoslibrary|fcpbundle|imovielibrary|tvlibrary)$"#, options: .caseInsensitive)
-        for root in roots {
-            guard let e = FileManager.default.enumerator(at: root, includingPropertiesForKeys: keys,
-                                                         options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
-            for case let url as URL in e {
-                let v = try? url.resourceValues(forKeys: Set(keys))
-                if v?.isDirectory == true {
-                    if e.level > 5 || url.lastPathComponent.matches(skip) { e.skipDescendants() }
-                    continue
-                }
-                let name = url.lastPathComponent
-                guard videoExt.contains(url.pathExtension.lowercased()), !name.matches(Parser.sample) else { continue }
-                out.append(FileEntry(url: url, size: Int64(v?.fileSize ?? 0),
-                                     mtime: v?.contentModificationDate?.timeIntervalSince1970 ?? 0,
-                                     created: v?.creationDate ?? .distantPast))
-            }
-        }
-        return out
-    }
 
     nonisolated static func probeAll(_ urls: [URL]) async -> [URL: Probe] {
         await withTaskGroup(of: (URL, Probe?).self) { g in
@@ -309,40 +267,8 @@ final class Library {
         rebuild()
     }
 
-    private func rebuild() {
-        var shows: [String: Title] = [:]
-        var order: [String] = []
-        var out: [Title] = []
-        for it in items {
-            if let key = it.showKey {
-                if shows[key] == nil {
-                    shows[key] = Title(id: "show:" + key, type: .show, title: it.title, item: it, meta: meta(it), added: it.added)
-                    order.append(key)
-                }
-                shows[key]!.episodes.append(it)
-            } else {
-                out.append(Title(id: it.id, type: it.kind == .movie ? .movie : .video, title: it.title, item: it,
-                                 meta: meta(it), added: it.added, played: it.lastPlayed))
-            }
-        }
-        for key in order {
-            var s = shows[key]!
-            s.episodes.sort { ($0.season ?? 0, $0.episode ?? 0) < ($1.season ?? 0, $1.episode ?? 0) }
-            s.added = s.episodes.map(\.added).max() ?? s.added
-            s.played = s.episodes.compactMap(\.lastPlayed).max()
-            s.item = Library.nextEpisode(s.episodes)
-            out.append(s)
-        }
-        titles = out
-    }
+    private func rebuild() { titles = Library.group(items) { meta($0) } }
 
-    static func nextEpisode(_ eps: [Item]) -> Item {
-        if let ip = eps.filter(\.inProgress).max(by: { ($0.lastPlayed ?? .distantPast) < ($1.lastPlayed ?? .distantPast) }) { return ip }
-        if let i = eps.lastIndex(where: { $0.watched || $0.lastPlayed != nil }) {
-            return eps[(i + 1)...].first { !$0.watched } ?? eps[i]
-        }
-        return eps.first { !$0.watched } ?? eps[0]
-    }
 
     private func meta(_ it: Item) -> Meta? { cache.meta[it.metaKey] ?? nil }
 
@@ -506,6 +432,73 @@ final class Library {
         try? JSONEncoder().encode(st).write(to: Paths.state, options: .atomic)
     }
 
+    // MARK: Moving videos between devices (Transfer.swift)
+
+    var receiveRoot: URL? {
+        let saved = UserDefaults.standard.string(forKey: "receiveRoot")
+        return roots.first { $0.path == saved } ?? roots.first
+    }
+
+    func meta(for item: Item) -> Meta? { meta(item) }
+
+    func thumbFile(forVideoAt url: URL) -> URL { Paths.thumbs.appending(path: "\(Library.id(for: url.path))-w1920.jpg") }
+
+    func record(for item: Item) async -> Record {
+        let m = meta(item)
+        // A phone can't cut a frame from a video itself: send one when no official picture will stand in.
+        if m?.backdrop == nil || (item.kind == .episode && m?.episode(item.season, item.episode)?.still == nil) {
+            _ = await Thumbnailer.thumbnail(for: item, gate: Library.thumbGate)
+        }
+        let parent = item.url.deletingLastPathComponent().standardizedFileURL
+        let inRoot = roots.contains { $0.standardizedFileURL == parent }
+        let mtime = (try? item.url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate?.timeIntervalSince1970 ?? 0
+        return Record(id: item.id, folder: inRoot ? nil : parent.lastPathComponent, name: item.url.lastPathComponent, size: item.size,
+                      mtime: mtime, probe: item.probe, resume: Library.resume(for: item.url.path), watched: watched[item.id] != nil,
+                      played: played[item.id], metaKey: item.metaKey, signature: item.trackSignature, showKey: item.showKey,
+                      patternRule: rulesByPattern[item.trackSignature], showRule: item.showKey.flatMap { rulesByShow[$0] },
+                      aux: Engine.auxKeys(item, meta: m, thumb: thumbFile(forVideoAt: item.url)))
+    }
+
+    private static let thumbGate = AsyncSemaphore(2)
+
+    func ingest(_ r: Record, meta: Meta?, at file: URL, fresh: Bool) {
+        // The path as a scan reports it (/var is really /private/var), since ids and resume points hang off it.
+        let v = try? file.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey, .canonicalPathKey])
+        let url = v?.canonicalPath.map { URL(fileURLWithPath: $0) } ?? file
+        cache.probes["\(url.path)|\(v?.fileSize ?? 0)|\(Int(v?.contentModificationDate?.timeIntervalSince1970 ?? 0))"] = r.probe
+        if let meta, ((cache.meta[r.metaKey] ?? nil)?.version ?? 0) < (meta.version ?? 0) { cache.meta.updateValue(meta, forKey: r.metaKey) }
+        let id = Library.id(for: url.path)
+        // An existing copy only takes the other device's place in the film if that one was watched more recently.
+        if fresh || (r.played ?? 0) > (played[id] ?? 0) {
+            if let p = r.played { played[id] = p }
+            watched[id] = r.watched ? (watched[id] ?? Date().timeIntervalSince1970 * 1000) : nil
+            Library.setResume(r.resume, for: url.path)
+        }
+        if let rule = r.patternRule, rulesByPattern[r.signature] == nil { rulesByPattern[r.signature] = rule }
+        if let rule = r.showRule, let k = r.showKey, rulesByShow[k] == nil { rulesByShow[k] = rule }
+        saveCache()
+        saveState()
+    }
+
+    /// Writes the player's resume point for a file (see `resume(for:)`).
+    nonisolated static func setResume(_ t: Double, for path: String) {
+        let f = Paths.watchLater.appending(path: md5(path).uppercased())
+        var lines = ((try? String(contentsOf: f, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init).filter { !$0.hasPrefix("start=") }
+        if t > 1 { lines.insert("start=\(String(format: "%.6f", t))", at: 0) }
+        if lines.isEmpty { try? FileManager.default.removeItem(at: f); return }
+        try? FileManager.default.createDirectory(at: Paths.watchLater, withIntermediateDirectories: true)
+        try? (lines.joined(separator: "\n") + "\n").write(to: f, atomically: true, encoding: .utf8)
+    }
+
+    func removeMoved(_ list: [Item]) {
+        // Under the test driver (a scratch REEL_DATA) nothing goes to the real Trash.
+        guard ProcessInfo.processInfo.environment["REEL_DATA"] != nil, CommandLine.arguments.contains("--driver") else { trash(list); return }
+        for it in list { try? FileManager.default.removeItem(at: it.url) }
+        Task { await scan() }
+    }
+
+    func transferNote(_ s: String) { showToast(s) }
+
     // MARK: Artwork & descriptions (Cinemeta: free, no API key; images via metahub)
 
     func fetchMeta() async {
@@ -532,84 +525,6 @@ final class Library {
         for t in titles where t.type == .show { await prefetchStills(for: t.item, meta: t.meta) }
     }
 
-    nonisolated static let metaVersion = 7
-
-    nonisolated static func cinemeta(title: String, year: Int?, series: Bool, name: String) async throws -> Meta? {
-        let type = series ? "series" : "movie"
-        let q = title.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? title
-        let search = try await json("https://v3-cinemeta.strem.io/catalog/\(type)/top/search=\(q).json")
-        let results = search["metas"] as? [[String: Any]] ?? []
-        let candidates = results.map { r in (r["name"] as? String ?? "", Int((r["releaseInfo"] as? String ?? "").prefix(4))) }
-        guard let idx = chooseMatch(candidates, title: title, year: year, series: series) else { return nil }
-        let pick: [String: Any]? = results[idx]
-        guard let imdb = pick?["imdb_id"] as? String ?? pick?["id"] as? String else { return nil }
-        let detail = (try await json("https://v3-cinemeta.strem.io/meta/\(type)/\(imdb).json"))["meta"] as? [String: Any] ?? pick ?? [:]
-        var m = Meta()
-        m.imdbID = imdb
-        m.tmdbTitle = (detail["name"] as? String).map(htmlText)
-        m.year = Int((detail["releaseInfo"] as? String ?? detail["year"] as? String ?? "").prefix(4))
-        m.overview = (detail["description"] as? String).map(htmlText)
-        m.rating = Double(detail["imdbRating"] as? String ?? "")
-        m.genres = (detail["genres"] as? [String] ?? detail["genre"] as? [String])?.map(htmlText)
-        m.cast = (detail["cast"] as? [String])?.map(htmlText)
-        m.director = (detail["director"] as? [String])?.map(htmlText)
-        func text(_ k: String) -> String? { (detail[k] as? String).map(htmlText)?.trimmed.orNil }
-        m.writer = (detail["writer"] as? [String])?.map(htmlText).filter { !$0.isEmpty }.orNil
-        m.country = text("country")
-        m.awards = text("awards")
-        m.status = text("status")
-        m.runtime = text("runtime")
-        m.released = text("released")
-        m.version = metaVersion
-        let trailerIDs = (detail["trailers"] as? [[String: Any]])?.compactMap { $0["source"] as? String }
-            ?? (detail["trailerStreams"] as? [[String: Any]])?.compactMap { $0["ytId"] as? String }
-        m.trailers = trailerIDs?.isEmpty == false ? trailerIDs : nil
-        func int(_ v: Any?) -> Int? { (v as? Int) ?? Int(v as? String ?? "") }
-        if series, let videos = detail["videos"] as? [[String: Any]] {
-            m.episodes = videos.compactMap { v in
-                guard let s = int(v["season"]), let e = int(v["episode"] ?? v["number"]), s > 0 else { return nil }
-                let name = htmlText(v["name"] as? String ?? v["title"] as? String ?? "").trimmed
-                let ov = (v["overview"] as? String ?? v["description"] as? String).map(htmlText)?.trimmed
-                return EpisodeMeta(season: s, episode: e, name: name, overview: ov?.isEmpty == false ? ov : nil,
-                                   still: v["thumbnail"] as? String,
-                                   aired: v["firstAired"] as? String ?? v["released"] as? String,
-                                   rating: Double(v["rating"] as? String ?? "") ?? (v["rating"] as? Double))
-            }
-        }
-        m.backdrop = await saveImage("https://images.metahub.space/background/large/\(imdb)/img", "\(name)-b.jpg")
-        m.poster = await saveImage("https://images.metahub.space/poster/medium/\(imdb)/img", "\(name)-p.jpg")
-        m.logo = await saveImage("https://images.metahub.space/logo/medium/\(imdb)/img", "\(name)-l.png")
-        return m
-    }
-
-    /// Which search result (if any) is really this title. With a year, the year must match (±1). Without one, a film's
-    /// name must mostly match; a show takes the first result, because Cinemeta also searches alternate titles.
-    /// Mirrors Library.ChooseMatch in core/Reel.Core.
-    nonisolated static func chooseMatch(_ results: [(String, Int?)], title: String, year: Int?, series: Bool) -> Int? {
-        guard !results.isEmpty else { return nil }
-        if let y = year { return results.firstIndex { r in r.1.map { abs($0 - y) <= 1 } ?? false } }
-        if series { return 0 }
-        let want = Set(Item.normalize(title).split(separator: " ").map(String.init))
-        return results.firstIndex { r in
-            let got = Set(Item.normalize(r.0).split(separator: " ").map(String.init))
-            return Double(want.intersection(got).count) / Double(max(1, want.union(got).count)) > 0.6
-        }
-    }
-
-    /// Cinemeta text sometimes arrives HTML-escaped ("O&apos;Dea"). Mirrors Util.Text in core/Reel.Core.
-    nonisolated static func htmlText(_ s: String) -> String {
-        guard s.contains("&") else { return s }
-        var out = s
-        for (k, v) in ["&apos;": "'", "&#39;": "'", "&quot;": "\"", "&lt;": "<", "&gt;": ">", "&nbsp;": " "] { out = out.replacingOccurrences(of: k, with: v) }
-        if let re = try? NSRegularExpression(pattern: "&#(x?)([0-9a-fA-F]+);") {
-            for m in re.matches(in: out, range: NSRange(out.startIndex..., in: out)).reversed() {
-                guard let r = Range(m.range, in: out), let hr = Range(m.range(at: 1), in: out), let nr = Range(m.range(at: 2), in: out),
-                      let code = UInt32(out[nr], radix: out[hr].isEmpty ? 10 : 16), let u = UnicodeScalar(code) else { continue }
-                out.replaceSubrange(r, with: String(Character(u)))
-            }
-        }
-        return out.replacingOccurrences(of: "&amp;", with: "&")
-    }
 
     /// Downloads the stills for the episodes you actually have, so a show's page works offline (on a plane)
     /// even if it's never been opened.
@@ -620,28 +535,4 @@ final class Library {
         await Library.prefetchStills(urls)
     }
 
-    nonisolated static func prefetchStills(_ urls: [URL]) async {
-        for u in urls {
-            let file = await MainActor.run { ImageStore.cacheFile(for: u) }
-            if FileManager.default.fileExists(atPath: file.path) { continue }
-            if let (d, r) = try? await URLSession.shared.data(from: u), (r as? HTTPURLResponse)?.statusCode == 200, d.count > 1000 {
-                try? d.write(to: file)
-            }
-        }
-    }
-
-    nonisolated static func json(_ url: String) async throws -> [String: Any] {
-        let (d, r) = try await URLSession.shared.data(from: URL(string: url)!)
-        guard (r as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
-        return try JSONSerialization.jsonObject(with: d) as? [String: Any] ?? [:]
-    }
-
-    nonisolated static func saveImage(_ url: String, _ file: String) async -> String? {
-        let dest = Paths.art.appending(path: file)
-        if FileManager.default.fileExists(atPath: dest.path) { return file }
-        guard let (d, r) = try? await URLSession.shared.data(from: URL(string: url)!),
-              (r as? HTTPURLResponse)?.statusCode == 200, d.count > 1000, NSImage(data: d) != nil else { return nil }
-        try? d.write(to: dest)
-        return file
-    }
 }

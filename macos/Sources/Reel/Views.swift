@@ -172,6 +172,7 @@ struct ContentView: View {
             if !lib.onboarded && !isStatic { OnboardingView().transition(.opacity) }
             VStack(spacing: 12) {
                 Spacer()
+                ForEach(Devices.shared.jobs) { TransferBar(job: $0).transition(.move(edge: .bottom).combined(with: .opacity)) }
                 if let t = lib.toast { Toast(text: t, item: lib.toastItem).transition(.move(edge: .bottom).combined(with: .opacity)) }
                 if lib.player.isActive && detail == nil { NowPlayingBar().transition(.move(edge: .bottom).combined(with: .opacity)) }
                 if Casting.shared.active != nil { CastingBar().transition(.move(edge: .bottom).combined(with: .opacity)) }
@@ -190,6 +191,8 @@ struct ContentView: View {
         }
         .animation(Motion.spring, value: lib.toast)
         .animation(Motion.spring, value: lib.onboarded)
+        .animation(Motion.spring, value: Devices.shared.jobs.count)
+        .modifier(TransferQuestion())
         .animation(Motion.spring, value: lib.player.isActive)
         .confirmationDialog("Move “\(trashing?.displayTitle ?? "")” to the Trash?", isPresented: Binding(get: { trashing != nil }, set: { if !$0 { trashing = nil } }), presenting: trashing) { t in
             Button("Move to Trash", role: .destructive) {
@@ -1060,6 +1063,7 @@ struct DetailView: View {
                             if e.inProgress { Button("Play from the Start") { lib.play(e, fromStart: true) } }
                             Button(e.watched ? "Mark as Unwatched" : "Mark as Watched") { lib.setWatched([e], !e.watched) }
                             PlayOnTVMenu(item: e)
+                            SendToDeviceMenu(items: [e], title: "\(title.displayTitle) \(e.epLabel)")
                             Divider()
                             Button("Show in Finder") { lib.reveal(e) }
                         }

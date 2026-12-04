@@ -49,7 +49,7 @@ final class ImageStore {
     @ObservationIgnored private let gate = AsyncSemaphore(2)
 
     /// Where a downloaded remote image (episode still) is cached.
-    nonisolated static func cacheFile(for remote: URL) -> URL { Paths.art.appending(path: "still-\(md5(remote.absoluteString).prefix(16)).jpg") }
+    nonisolated static func cacheFile(for remote: URL) -> URL { Stills.file(for: remote) }
 
     func loadRemote(_ remote: URL) async {
         let key = "remote:" + remote.absoluteString

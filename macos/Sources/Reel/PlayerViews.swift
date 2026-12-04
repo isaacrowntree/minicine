@@ -36,6 +36,7 @@ struct TitleMenu: View {
             Button(title.item.watched ? "Mark as Unwatched" : "Mark as Watched") { lib.setWatched([title.item], !title.item.watched) }
         }
         PlayOnTVMenu(item: title.item)
+        SendToDeviceMenu(items: title.type == .show ? title.episodes : [title.item], title: title.displayTitle)
         Button("Show in Finder") { lib.reveal(title.item) }
         Divider()
         Button(title.type == .show ? "Move Show to Trash…" : "Move to Trash…", role: .destructive) { trash() }

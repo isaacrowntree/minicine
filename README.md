@@ -27,6 +27,7 @@
 - **Trailers.** After a few seconds on the banner, the artwork fades into the title's trailer, muted, like Netflix (Settings turns it off). A title's page has a Trailer button when Cinemeta knows its trailer; on the Mac the page also fades into it. Trailers stream from YouTube's privacy-enhanced player only when shown, and pause when Reel's window is hidden.
 - **Recaps and season trailers.** A show's page lists YouTube recaps of the season before the one you're up to, and trailers for your current season, found with [yt-dlp](https://github.com/yt-dlp/yt-dlp) (no API key). You choose which to watch; nothing is picked for you.
 - **Play on TV (macOS, Windows, Linux).** Sends a title or any episode to a smart TV over DLNA through [go2tv](https://github.com/alexballas/go2tv), the way IINA does the playing. The original file plays on the TV (HDR intact) with Reel's subtitle choice, as plain text. TVs play a file's default audio, so a different chosen track (Japanese) is made the default in a clone of an MKV with `mkvpropedit`: on APFS (macOS) and btrfs or XFS (Linux) the clone takes no extra disk space, and seeking, resume and subtitles still work. Where a clone isn't possible (Windows, other file systems), Reel re-streams that audio without seeking or subtitles, or tells you to pick the track with the TV's remote; it never makes a full copy. Reel reads the TV's own state over UPnP: a "waiting" hint (accept the connection on the TV), live position, pause/seek/stop, resume, and a clear message when the TV can't be reached or refuses. TVs are found on the network or added by address. `tests/fake-tv/` is a DLNA TV in Docker for testing without one; `Reel --cast-test <title> <TV address>` checks a real one.
+- **Take it with you (macOS, iPhone and Android).** Pair Reel on your Mac with Reel on your phone once, by scanning a code. After that, right-click a film or show and choose Send, or browse the other device's library and bring something over, as a copy or a move. It goes directly between the two over Wi-Fi with no internet and no router (on a plane, Wi-Fi just has to be switched on; with an Android phone, turn on its hotspot and join it from the Mac), encrypted with a key only your paired devices hold. The artwork, episode names, your audio and subtitle choice and the place you stopped watching travel with the file, so you carry on where you left off on whichever device has battery. Reel shows the size and the room on the other device before it starts, an interrupted transfer carries on from where it stopped, and a move only removes the original once the other device has the whole file.
 - **Details.** The IMDb rating links to IMDb; cast, director and writer names show a card with their photo and an IMDb link on hover. Writers, country, awards, status, and episode air dates and ratings. Genre rows on Home, Movies and Shows; search matches genres and people too.
 - **Feels like a streaming app.** On the Mac, a card's artwork grows into the details panel and back, cards tilt toward the pointer, the banner rotates through featured titles with a slow drift, and each title tints the page with its own colour. Reduce Motion turns the movement off.
 
@@ -41,6 +42,8 @@
 | | UI | Player | Prebuilt download |
 |---|---|---|---|
 | **macOS** 15+ | SwiftUI (`macos/`) | [IINA](https://iina.io) | Not yet: build it yourself (below). An unsigned app would be blocked by Gatekeeper. |
+| **iPhone, iPad** (iOS 18+) | SwiftUI (`ios/`) | mpv, built in ([MPVKit](https://github.com/mpvkit/MPVKit)) | Not yet: build it with Xcode (below). |
+| **Android** (8+) | Kotlin, Compose (`android/`) | mpv, built in (libmpv) | Not yet: build the APK (below). |
 | **Windows** 10/11 | WPF (`windows/`) | [mpv.net](https://github.com/mpvnet-player/mpv.net) or [mpv](https://mpv.io) | [Releases](https://github.com/isaacrowntree/reel/releases) (unsigned: SmartScreen asks once) |
 | **Linux** | GTK 4 + libadwaita (`linux/`) | [mpv](https://mpv.io) | [Releases](https://github.com/isaacrowntree/reel/releases) |
 
@@ -59,6 +62,25 @@ macos/build.sh install        # builds Reel.app into ~/Applications
 ```
 
 Needs Xcode 16 or later. The build goes through Xcode (XcodeGen writes the project from `macos/project.yml`) because that's what registers Reel's actions with Siri and Shortcuts; `swift build` in `macos/` also works for a quick check. mpv is used for HDR-correct thumbnails; IINA plays.
+
+### iPhone and iPad
+
+```sh
+ios/build.sh device     # builds, signs with your Apple Development team and installs on the connected iPhone
+ios/build.sh sim        # or runs it in the booted iOS Simulator
+```
+
+Needs Xcode and XcodeGen, and (for a real device) an Apple ID added in Xcode → Settings → Accounts. The phone's library is Reel's own folder: videos arrive from Reel on your Mac, or you can copy them in with the Files app or a cable.
+
+### Android
+
+```sh
+android/build.sh install    # builds the APK and installs it on the connected phone (USB debugging on)
+```
+
+Needs JDK 17 and the Android SDK. Same app as the iPhone one: your library, mpv playback with the same audio and subtitle picks, and copy or move to and from Reel on your Mac. One difference: Android can't talk to a Mac without a network, so on a plane turn on the phone's hotspot and join it from the Mac. You can also copy videos in over USB, into `Android/data/com.isaacrowntree.reel/files`. The transfer protocol is described at the top of `macos/Sources/Reel/Transfer.swift`.
+
+Both phone apps run the same integration suite as the desktop ones: `python3 tests/integration/run.py --reel ios` (booted Simulator) or `--reel android` (running emulator).
 
 ### Windows and Linux, with Docker (any OS)
 

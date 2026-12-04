@@ -68,6 +68,7 @@ struct SettingsView: View {
                 Text("Reel looks inside subfolders too. Removing a folder from Reel doesn't delete anything.")
             }
             TVSettings()
+            DevicesSettings()
             LocalAPISettings()
             Section("Playback") {
                 Toggle("Play the next episode automatically", isOn: $autoplayNext)
@@ -88,7 +89,7 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 560, height: 720)
+        .frame(width: 560, height: 760)
     }
 }
 

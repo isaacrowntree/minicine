@@ -13,7 +13,8 @@
   <key>LSApplicationCategoryType</key><string>public.app-category.entertainment</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSHumanReadableCopyright</key><string>© 2026 Isaac Rowntree · Zack Design. MIT licensed.</string>
-  <key>NSLocalNetworkUsageDescription</key><string>Reel looks for TVs on your network so it can play videos on them.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>Reel looks for TVs to play videos on, and for your own devices to move videos between.</string>
+  <key>NSBonjourServices</key><array><string>_reel._tcp</string></array>
   <key>NSDownloadsFolderUsageDescription</key><string>Reel shows the videos in your Downloads folder.</string>
   <key>CFBundleURLTypes</key>
   <array><dict>

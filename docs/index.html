@@ -4,13 +4,13 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Reel — your downloads, as a streaming service</title>
-    <meta name="description" content="Reel turns the video files on your computer into a poster wall with backdrops, episodes and Continue watching, then plays them in IINA or mpv with the right audio and subtitles. macOS, Windows and Linux. Free and MIT licensed." />
+    <meta name="description" content="Reel turns the video files on your computer into a poster wall with backdrops, episodes and Continue watching, then plays them with the right audio and subtitles. macOS, Windows and Linux, with iPhone and Android apps that take films with you. Free and MIT licensed." />
     <link rel="canonical" href="https://isaacrowntree.com/reel/" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Reel" />
     <meta property="og:url" content="https://isaacrowntree.com/reel/" />
     <meta property="og:title" content="Reel — your downloads, as a streaming service" />
-    <meta property="og:description" content="A poster wall for the videos already on your computer. Plays in IINA or mpv: 4K, HDR, Dolby Vision, MKV. macOS, Windows and Linux. MIT." />
+    <meta property="og:description" content="A poster wall for the videos already on your computer. 4K, HDR, Dolby Vision, MKV. macOS, Windows and Linux, and on your phone for the plane. MIT." />
     <meta property="og:image" content="https://isaacrowntree.com/reel/og.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
@@ -21,9 +21,9 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap" />
-    <link rel="stylesheet" href="style.css?v=51579150b5" />
+    <link rel="stylesheet" href="style.css?v=6545f161cd" />
     <script type="application/ld+json">
-      {"@context":"https://schema.org","@type":"SoftwareApplication","name":"Reel","applicationCategory":"MultimediaApplication","operatingSystem":"macOS, Windows, Linux","description":"A poster-wall browser for the videos on your computer that plays them in IINA or mpv.","url":"https://isaacrowntree.com/reel/","downloadUrl":"https://github.com/isaacrowntree/reel/releases/latest","license":"https://opensource.org/licenses/MIT","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"author":{"@type":"Person","name":"Isaac Rowntree","url":"https://isaacrowntree.com"},"publisher":{"@type":"Organization","name":"Zack Design","url":"https://zackdesign.biz"}}
+      {"@context":"https://schema.org","@type":"SoftwareApplication","name":"Reel","applicationCategory":"MultimediaApplication","operatingSystem":"macOS, Windows, Linux, iOS, Android","description":"A poster-wall browser for the videos on your computer that plays them in IINA or mpv.","url":"https://isaacrowntree.com/reel/","downloadUrl":"https://github.com/isaacrowntree/reel/releases/latest","license":"https://opensource.org/licenses/MIT","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"author":{"@type":"Person","name":"Isaac Rowntree","url":"https://isaacrowntree.com"},"publisher":{"@type":"Organization","name":"Zack Design","url":"https://zackdesign.biz"}}
     </script>
   </head>
   <body>
@@ -36,6 +36,7 @@
           <a href="#tour">Tour</a>
           <a href="#features">Features</a>
           <a href="#tracks">Subtitles</a>
+          <a href="#phone">On your phone</a>
           <a href="#command">Ask for it</a>
           <a href="#download">Download</a>
           <a class="nav-gh" href="https://github.com/isaacrowntree/reel">GitHub</a>
@@ -44,7 +45,7 @@
     </header>
 
     <main id="main">
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-tag" viewBox="0 0 24 24"><path d="M3 12V4h8l9 9-8 8z"/><circle cx="7.5" cy="7.5" r="1.2"/></symbol><symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></symbol><symbol id="i-rows" viewBox="0 0 24 24"><rect x="3" y="4" width="5" height="7" rx="1"/><rect x="10" y="4" width="5" height="7" rx="1"/><rect x="17" y="4" width="4" height="7" rx="1"/><rect x="3" y="14" width="5" height="7" rx="1"/><rect x="10" y="14" width="5" height="7" rx="1"/><rect x="17" y="14" width="4" height="7" rx="1"/></symbol><symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></symbol><symbol id="i-offline" viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M8.5 16.5a5 5 0 0 1 7 0"/><path d="M5 12.9a10 10 0 0 1 5-2.7"/><path d="M19 12.9a10 10 0 0 0-2.4-1.8"/><path d="M2 8.8a15 15 0 0 1 4.2-2.6"/><path d="M22 8.8A15 15 0 0 0 11 5"/><path d="M12 20h.01"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></symbol><symbol id="i-lang" viewBox="0 0 24 24"><path d="M4 5h8M8 3v2M6 5c0 4 3 7 6 8M10 5c-1 4-4 7-6 8"/><path d="M13 21l4-9 4 9M14.5 18h5"/></symbol><symbol id="i-resume" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></symbol><symbol id="i-next" viewBox="0 0 24 24"><path d="M5 4l10 8-10 8z"/><path d="M19 5v14"/></symbol><symbol id="i-trailer" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 6l2 4M12 6l2 4M17 6l2 4"/></symbol><symbol id="i-recap" viewBox="0 0 24 24"><path d="M11 19l-9-7 9-7z"/><path d="M22 19l-9-7 9-7z"/></symbol><symbol id="i-tv" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></symbol><symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol><symbol id="i-term" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 9l4 3-4 3M12 15h6"/></symbol><symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol><symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></symbol><symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0"/><path d="M16 4.2a4 4 0 0 1 0 7.6M22 21a7 7 0 0 0-4-6.3"/></symbol><symbol id="i-toggle" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="10" rx="5"/><circle cx="7" cy="12" r="3"/></symbol><symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol><symbol id="i-braces" viewBox="0 0 24 24"><path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5a2 2 0 0 0 2 2h1M16 3h1a2 2 0 0 1 2 2v5a2 2 0 0 0 2 2 2 2 0 0 0-2 2v5a2 2 0 0 1-2 2h-1"/></symbol><symbol id="i-apple" viewBox="0 0 24 24"><path d="M16 3c-1.5.2-3 1.3-3 3 1.6 0 3-1.3 3-3z"/><path d="M12 8c-1-.5-2-.9-3-.9C6.5 7.1 5 9.3 5 12c0 4 2.5 9 4.5 9 1 0 1.5-.6 2.5-.6s1.5.6 2.5.6c1.4 0 2.8-2.4 3.6-4.6-1.5-.7-2.4-2-2.4-3.7 0-1.5.8-2.8 2-3.5-.8-1.2-2.1-1.9-3.5-1.9-.8 0-1.6.3-2.2.7z"/></symbol><symbol id="i-windows" viewBox="0 0 24 24"><path d="M3 5.5l7.5-1v7H3zM12.5 4.2L21 3v8.5h-8.5zM3 12.5h7.5v7L3 18.5zM12.5 12.5H21V21l-8.5-1.2z"/></symbol><symbol id="i-linux" viewBox="0 0 24 24"><path d="M12 3c-2.2 0-3.5 1.8-3.5 4.2 0 1.6-.6 2.6-1.6 4C5.6 13 5 14.6 5 16.3 5 19 7.7 21 12 21s7-2 7-4.7c0-1.7-.6-3.3-1.9-5.1-1-1.4-1.6-2.4-1.6-4C15.5 4.8 14.2 3 12 3z"/><circle cx="10.5" cy="8" r=".6"/><circle cx="13.5" cy="8" r=".6"/><path d="M11 10.5h2l-1 1z"/></symbol></svg>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-tag" viewBox="0 0 24 24"><path d="M3 12V4h8l9 9-8 8z"/><circle cx="7.5" cy="7.5" r="1.2"/></symbol><symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></symbol><symbol id="i-rows" viewBox="0 0 24 24"><rect x="3" y="4" width="5" height="7" rx="1"/><rect x="10" y="4" width="5" height="7" rx="1"/><rect x="17" y="4" width="4" height="7" rx="1"/><rect x="3" y="14" width="5" height="7" rx="1"/><rect x="10" y="14" width="5" height="7" rx="1"/><rect x="17" y="14" width="4" height="7" rx="1"/></symbol><symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></symbol><symbol id="i-offline" viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M8.5 16.5a5 5 0 0 1 7 0"/><path d="M5 12.9a10 10 0 0 1 5-2.7"/><path d="M19 12.9a10 10 0 0 0-2.4-1.8"/><path d="M2 8.8a15 15 0 0 1 4.2-2.6"/><path d="M22 8.8A15 15 0 0 0 11 5"/><path d="M12 20h.01"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></symbol><symbol id="i-lang" viewBox="0 0 24 24"><path d="M4 5h8M8 3v2M6 5c0 4 3 7 6 8M10 5c-1 4-4 7-6 8"/><path d="M13 21l4-9 4 9M14.5 18h5"/></symbol><symbol id="i-resume" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></symbol><symbol id="i-next" viewBox="0 0 24 24"><path d="M5 4l10 8-10 8z"/><path d="M19 5v14"/></symbol><symbol id="i-trailer" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 6l2 4M12 6l2 4M17 6l2 4"/></symbol><symbol id="i-recap" viewBox="0 0 24 24"><path d="M11 19l-9-7 9-7z"/><path d="M22 19l-9-7 9-7z"/></symbol><symbol id="i-tv" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></symbol><symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol><symbol id="i-term" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 9l4 3-4 3M12 15h6"/></symbol><symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol><symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18.5h2"/></symbol><symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></symbol><symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0"/><path d="M16 4.2a4 4 0 0 1 0 7.6M22 21a7 7 0 0 0-4-6.3"/></symbol><symbol id="i-toggle" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="10" rx="5"/><circle cx="7" cy="12" r="3"/></symbol><symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol><symbol id="i-braces" viewBox="0 0 24 24"><path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5a2 2 0 0 0 2 2h1M16 3h1a2 2 0 0 1 2 2v5a2 2 0 0 0 2 2 2 2 0 0 0-2 2v5a2 2 0 0 1-2 2h-1"/></symbol><symbol id="i-apple" viewBox="0 0 24 24"><path d="M16 3c-1.5.2-3 1.3-3 3 1.6 0 3-1.3 3-3z"/><path d="M12 8c-1-.5-2-.9-3-.9C6.5 7.1 5 9.3 5 12c0 4 2.5 9 4.5 9 1 0 1.5-.6 2.5-.6s1.5.6 2.5.6c1.4 0 2.8-2.4 3.6-4.6-1.5-.7-2.4-2-2.4-3.7 0-1.5.8-2.8 2-3.5-.8-1.2-2.1-1.9-3.5-1.9-.8 0-1.6.3-2.2.7z"/></symbol><symbol id="i-windows" viewBox="0 0 24 24"><path d="M3 5.5l7.5-1v7H3zM12.5 4.2L21 3v8.5h-8.5zM3 12.5h7.5v7L3 18.5zM12.5 12.5H21V21l-8.5-1.2z"/></symbol><symbol id="i-linux" viewBox="0 0 24 24"><path d="M12 3c-2.2 0-3.5 1.8-3.5 4.2 0 1.6-.6 2.6-1.6 4C5.6 13 5 14.6 5 16.3 5 19 7.7 21 12 21s7-2 7-4.7c0-1.7-.6-3.3-1.9-5.1-1-1.4-1.6-2.4-1.6-4C15.5 4.8 14.2 3 12 3z"/><circle cx="10.5" cy="8" r=".6"/><circle cx="13.5" cy="8" r=".6"/><path d="M11 10.5h2l-1 1z"/></symbol></svg>
       <!-- Hero: the house lights go down and the projector lights the screen. -->
       <section class="hero">
         <div class="beam" aria-hidden="true"></div>
@@ -55,7 +56,7 @@
             <a class="btn btn--primary" id="primary-dl" href="https://github.com/isaacrowntree/reel/releases/latest">Download</a>
             <a class="btn btn--ghost" href="https://github.com/isaacrowntree/reel">Source on GitHub</a>
           </div>
-          <p class="cta-note" id="dl-note">For macOS, Windows and Linux. The Mac app builds from source in one command.</p>
+          <p class="cta-note" id="dl-note">For macOS, Windows and Linux, with iPhone and Android apps to take films with you.</p>
         </div>
         <div class="shell screen-wrap">
           <figure class="window window--hero">
@@ -125,7 +126,7 @@
           <div class="fcols">
             <div class="fcol"><h3>Browse</h3><ul><li><svg class="ic" aria-hidden="true"><use href="#i-tag"/></svg><div><b>Knows your files</b><span>Show.S01E05.mkv → Show, S1 E5</span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-image"/></svg><div><b>Artwork, no account</b><span>Backdrops, logos, cast from Cinemeta</span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-rows"/></svg><div><b>Genre rows</b><span>Comedy, Sci-Fi, Horror…</span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><div><b>Search anything</b><span>Titles, genres, actors, directors</span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-offline"/></svg><div><b>Works offline</b><span>Everything cached on disk</span></div></li></ul></div>
             <div class="fcol"><h3>Watch</h3><ul><li><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg><div><b>A real player</b><span>IINA or mpv: 4K, HDR, Dolby Vision</span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-lang"/></svg><div><b>Right audio and subtitles</b><span><a href="#tracks">Anime in Japanese, English subs</a></span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-resume"/></svg><div><b>Continue watching</b><span>Watched at 92%</span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-next"/></svg><div><b>Next episode</b><span>Starts by itself</span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-trailer"/></svg><div><b>Trailers</b><span>In the banner, muted</span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-recap"/></svg><div><b>Recaps</b><span>Last season, from YouTube</span></div></li></ul></div>
-            <div class="fcol"><h3>Beyond the screen</h3><ul><li><svg class="ic" aria-hidden="true"><use href="#i-tv"/></svg><div><b>Play on TV</b><span>DLNA, HDR intact, resumes</span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-mic"/></svg><div><b>Siri and Shortcuts</b><span>On the Mac</span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-term"/></svg><div><b>The reel command</b><span><a href="#command">Scripts and assistants</a></span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-link"/></svg><div><b>reel:// links</b><span>From any launcher</span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg><div><b>Private</b><span>No accounts or tracking</span></div></li></ul></div>
+            <div class="fcol"><h3>Beyond the screen</h3><ul><li><svg class="ic" aria-hidden="true"><use href="#i-tv"/></svg><div><b>Play on TV</b><span>DLNA, HDR intact, resumes</span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg><div><b>On your phone</b><span><a href="#phone">Send a film, carry on offline</a></span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-mic"/></svg><div><b>Siri and Shortcuts</b><span>On the Mac</span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-term"/></svg><div><b>The reel command</b><span><a href="#command">Scripts and assistants</a></span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-link"/></svg><div><b>reel:// links</b><span>From any launcher</span></div></li><li><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg><div><b>Private</b><span>No accounts or tracking</span></div></li></ul></div>
           </div>
         </div>
       </section>
@@ -150,8 +151,29 @@
         </div>
       </section>
 
+      <!-- Phones -->
+      <section class="section" id="phone">
+        <div class="shell split">
+          <header class="section__head section__head--left">
+            <h2>Take it with you.</h2>
+            <p>Laptop about to die on a long flight? Send the film to your phone and carry on where you stopped.</p>
+            <ul class="facts">
+              <li><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg> Pair once by scanning a code</li>
+              <li><svg class="ic" aria-hidden="true"><use href="#i-resume"/></svg> Your place, subtitles and artwork travel too</li>
+              <li><svg class="ic" aria-hidden="true"><use href="#i-offline"/></svg> No internet: straight between your devices</li>
+              <li><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg> Encrypted with a key only they hold</li>
+            </ul>
+            <p class="phone__note">Copy or move, with the size and free space shown first. iPhone and Android, between a Mac and a phone for now. An Android phone needs its hotspot on.</p>
+          </header>
+          <div class="phones">
+            <figure class="phone"><img src="img/ios-home.jpg" width="804" height="1748" loading="lazy" alt="Reel on an iPhone: a banner with a title's logo and a Resume button, a Continue Watching row, and shelves of posters" /></figure>
+            <figure class="phone"><img src="img/android-show.jpg" width="804" height="1787" loading="lazy" alt="Pioneer One's page on an Android phone: backdrop and logo, a Resume button, the description and cast, audio and subtitle choices, and episodes" /></figure>
+          </div>
+        </div>
+      </section>
+
       <!-- The reel command -->
-      <section class="section" id="command">
+      <section class="section section--alt" id="command">
         <div class="shell split">
           <header class="section__head section__head--left">
             <h2>Ask for it.</h2>
@@ -212,6 +234,23 @@ winget install Gyan.FFmpeg</code></pre>
   libgtk-4-1 libadwaita-1-0 \
   libwebkitgtk-6.0-4</code></pre>
               <p class="platform__note">Untar and run <code>reel/reel</code>. Optional: <code>yt-dlp</code> for recaps, <a href="https://github.com/alexballas/go2tv/releases/latest">go2tv</a> for TVs, <code>mkvtoolnix</code> for Japanese on TVs.</p>
+            </article>
+          </div>
+          <div class="platforms platforms--two">
+            <article class="platform" data-os="ios">
+              <h3><svg class="os" aria-hidden="true"><use href="#i-phone"/></svg> iPhone and iPad</h3>
+              <p class="platform__sub">iOS 18+ · mpv built in</p>
+              <pre><code>brew install xcodegen
+git clone https://github.com/isaacrowntree/reel
+reel/ios/build.sh device</code></pre>
+              <p class="platform__note">New. Needs Xcode, with your Apple ID added in its settings, and the iPhone plugged in.</p>
+            </article>
+            <article class="platform" data-os="android">
+              <h3><svg class="os" aria-hidden="true"><use href="#i-phone"/></svg> Android</h3>
+              <p class="platform__sub">Android 8+ · mpv built in</p>
+              <pre><code>git clone https://github.com/isaacrowntree/reel
+reel/android/build.sh install</code></pre>
+              <p class="platform__note">New. Needs JDK 17 and the Android SDK, and the phone on USB with debugging on.</p>
             </article>
           </div>
           <p class="download__more">Build it yourself: <a href="https://github.com/isaacrowntree/reel#building">README</a>.</p>
