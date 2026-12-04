@@ -32,7 +32,11 @@ final class MPVCore: @unchecked Sendable {
         mpv_set_option(m, "wid", MPV_FORMAT_INT64, &wid)
         for (k, v) in [("vo", "gpu-next"), ("gpu-api", "vulkan"), ("gpu-context", "moltenvk"), ("hwdec", "videotoolbox"),
                        ("video-rotate", "no"), ("keep-open", "yes"), ("subs-fallback", "yes"), ("config", "no"),
-                       ("sub-scale-with-window", "yes"), ("audio-display", "no")] {
+                       ("sub-scale-with-window", "yes"), ("audio-display", "no"),
+                       // For a video played from a computer: a modest read-ahead (a phone's memory), and pick the
+                       // stream back up if the connection blips.
+                       ("demuxer-max-bytes", "64MiB"), ("demuxer-max-back-bytes", "24MiB"),
+                       ("stream-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_delay_max=4")] {
             mpv_set_option_string(m, k, v)
         }
         mpv_request_log_messages(m, "no")
@@ -151,7 +155,8 @@ final class PlayerModel {
         lastSaved = position
         core?.set("start", position > 1 ? String(format: "%.2f", position) : "none")
         core?.set("pause", "no")
-        core?.command(["loadfile", it.url.path, "replace"])
+        guard let source = it.away == nil ? it.url.path : StreamProxy.shared.address(for: it) else { loading = false; failed = true; return }
+        core?.command(["loadfile", source, "replace"])
     }
 
     func togglePause() { core?.set("pause", paused ? "no" : "yes") }
@@ -188,7 +193,7 @@ final class PlayerModel {
             guard !loading, let item else { return }
             position = t
             if abs(t - lastSaved) >= 5 { save(final: false) }
-            if duration > 0, t / duration >= 0.92, lib?.items.first(where: { $0.id == item.id })?.watched == false { lib?.setWatched([item], true) }
+            if duration > 0, t / duration >= 0.92, lib?.item(item.id)?.watched == false { lib?.setWatched([item], true) }
             if item.kind == .episode, duration > 0, duration - t < 20 { upNext = lib?.episode(after: item) } else { upNext = nil }
         case .double("duration", let d?): if d > 0 { duration = d }
         case .flag("pause", let p): paused = p

@@ -31,7 +31,7 @@ screen, such as `--vo=null --ao=null` or `--mpv-mute=yes`), `REEL_WATCH_LATER` (
 | `cmd` | Arguments | Reply |
 |---|---|---|
 | `hello` | | `platform` (`macos`, `windows`, `linux`, `ios`, `android`), `player`, `go2tv` (path or null); phones: `root` |
-| `library` | | waits for the first scan; `items`: `path`, `title`, `kind`, `resume`, `watched`, `played`, `audio`, `sub` (the chosen track numbers, null = file default / off) |
+| `library` | | waits for the first scan; `items`: `path`, `title`, `kind`, `resume`, `watched`, `played`, `audio`, `sub` (the chosen track numbers, null = file default / off); phones add `size` and `remote` (true for a video that is on a paired Mac and plays from there; its `path` is `reel-remote://<peer>/<id>/<name>`, which `item`, `play` and `player` take and return) |
 | `item` | `path` | `item` (as above) |
 | `set-resume` | `path`, `seconds` | writes the player's resume point for that file, as stopping part-way would |
 | `play` | `path`, `fromStart` | starts it in the player |
@@ -43,10 +43,12 @@ screen, such as `--vo=null --ao=null` or `--mpv-mute=yes`), `REEL_WATCH_LATER` (
 | `cast-pause` / `cast-skip` / `cast-stop` | `forward` (skip) | |
 | `toasts` | | `toasts`: every message shown since start |
 | `api` | `on` | turns the local API on or off (port from `REEL_API_PORT`); `running`, `port`, `error` |
-| `devices` | | `device` (this Reel's id), `code` (while pairing), `port`, `peers` (`id`, `name`, `nearby`), `jobs` (`title`, `incoming`, `move`, `done`, `total`, `state`: `running`, `finished`, `failed`, `line`) |
+| `devices` | | `device` (this Reel's id), `awake` (macOS: held awake because a phone is playing from it), `code` (while pairing), `port`, `peers` (`id`, `name`, `nearby`), `jobs` (`title`, `incoming`, `move`, `done`, `total`, `state`: `running`, `finished`, `failed`, `line`) |
 | `pair-start` / `pair-join` | `code` (join); Android: `addr` (`host:port`) | shows a pairing code / pairs with the nearby Reel showing it (`peer`) |
 | `peer-address` | `peer`, `addr` | Android: where a paired device is, when it can't be found by itself |
-| `show` | `tab`, `path`, `search` | phones: puts a screen up (library or devices tab, a video's title page, search), for screenshots |
+| `remote` | | phones: reads the paired Mac's library again; `items` (as `library`) for the videos that play from the Mac |
+| `threads` | | Android: where each of Reel's own threads is, for finding what a stuck test waits on |
+| `show` | `tab`, `path`, `search`, `nudge` (iPhone: holds the shelves that many points into a scroll) | phones: puts a screen up (library or devices tab, a video's title page, search), for screenshots |
 | `device-library` | `peer` | the paired device's `titles` (`title`, `type`, `size`, `ids`) and `free` space |
 | `send` / `fetch` | `peer`, `move`, `paths` (send) or `ids` (fetch) | starts copying or moving videos to / from the paired device; follow it in `devices` |
 | `quit` | | stops any cast and exits |

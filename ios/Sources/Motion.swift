@@ -131,3 +131,19 @@ final class Ambient {
 
     static func clear() { MPNowPlayingInfoCenter.default().nowPlayingInfo = nil }
 }
+
+// MARK: - Glass
+
+extension View {
+    /// Floating controls: Liquid Glass where the system has it (iOS 26), the blurred material before that.
+    @ViewBuilder func glass(in shape: some Shape) -> some View {
+        if #available(iOS 26.0, *) { glassEffect(.regular, in: shape) } else { background(.ultraThinMaterial, in: shape) }
+    }
+
+    /// A card in a shelf eases in from the edge of the row as it scrolls into view (the system's scroll transition).
+    func shelfEdge() -> some View {
+        scrollTransition(.interactive, axis: .horizontal) { c, phase in
+            c.opacity(phase.isIdentity ? 1 : 0.55).scaleEffect(phase.isIdentity ? 1 : 0.93)
+        }
+    }
+}

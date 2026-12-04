@@ -24,7 +24,7 @@ interface Platform {
     fun isImage(data: ByteArray): Boolean = data.size > 1000
 }
 
-data class Snapshot(val items: List<Item> = emptyList(), val titles: List<Title> = emptyList(), val loaded: Boolean = false, val scanning: Boolean = false)
+data class Snapshot(val items: List<Item> = emptyList(), val remote: List<Item> = emptyList(), val titles: List<Title> = emptyList(), val loaded: Boolean = false, val scanning: Boolean = false)
 
 /**
  * The library is one folder (the app's own): what other Reels send, plus anything copied in. Ids and cache keys
@@ -48,6 +48,15 @@ class Library(val root: File, private val data: File, private val platform: Plat
     private val state: State
     private val scanLock = Any()
     private var lastSave = 0L
+    /** The video files the last scan found (what `rebuild` draws from, whoever calls it). */
+    private var files: List<File> = emptyList()
+    // Videos on a paired computer that's nearby: shown with the rest, played from there (Remote.kt).
+    private var remote: List<Item> = emptyList()
+    private var remoteMeta: Map<String, Meta> = emptyMap()
+    private var remotePattern: Map<String, TrackRule> = emptyMap()
+    private var remoteShow: Map<String, TrackRule> = emptyMap()
+    /** Told where a remote video got to (item, resume, watched, final). */
+    var remoteHook: ((Item, Double?, Boolean?, Boolean) -> Unit)? = null
 
     init {
         root.mkdirs(); artDir.mkdirs(); thumbsDir.mkdirs()
@@ -67,18 +76,34 @@ class Library(val root: File, private val data: File, private val platform: Plat
     // MARK: Scanning
 
     /** Reads the folder. Blocks; call off the main thread. */
-    override fun scan() = synchronized(scanLock) {
+    override fun scan() {
+        readFolder()
+        enrich()
+    }
+
+    private val enriching = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile private var enrichAgain = false
+
+    /** Artwork from the internet and frames from the videos. Never holds up a scan (so never a transfer): one run at a time, and a scan that lands meanwhile gets another pass. */
+    private fun enrich() {
+        if (!enriching.compareAndSet(false, true)) { enrichAgain = true; return }
+        try {
+            do { enrichAgain = false; if (online) fetchMeta(); makeThumbs() } while (enrichAgain)
+        } finally { enriching.set(false) }
+        if (enrichAgain) enrich()
+    }
+
+    private fun readFolder() = synchronized(scanLock) {
         snapshot.value = snapshot.value.copy(scanning = true)
         val files = walk(root)
         for (f in files) if (synchronized(this) { cache.probes[key(f)] } == null) platform.probe(f)?.let { p -> synchronized(this) { cache.probes[key(f)] = p } }
-        rebuild(files)
+        synchronized(this) { this.files = files }
+        rebuild()
         saveCache()
         snapshot.value = snapshot.value.copy(loaded = true, scanning = false)
-        if (online) fetchMeta()
-        makeThumbs()
     }
 
-    private fun rebuild(files: List<File> = items.map { it.file }) = synchronized(this) {
+    private fun rebuild() = synchronized(this) {
         val out = files.mapNotNull { f ->
             val p = cache.probes[key(f)]?.takeIf { it.duration >= MIN_SECONDS } ?: return@mapNotNull null
             var parsed = Parser.parse(f, root)
@@ -88,8 +113,25 @@ class Library(val root: File, private val data: File, private val platform: Plat
             Item(id, f, rel(f), parsed.title, parsed.year, parsed.season, parsed.episode, parsed.kind, p, f.length(), f.lastModified(),
                 state.resume[id] ?: 0.0, state.played[id]?.toLong(), state.watched[id] != null)
         }
-        snapshot.value = snapshot.value.copy(items = out, titles = group(out) { cache.meta[it.metaKey] })
+        // A video that's also on this phone is shown once, as the copy here.
+        val here = out.map { "${it.file.name}|${it.size}" }.toSet()
+        val all = out + remote.filter { "${it.file.name}|${it.size}" !in here }
+        snapshot.value = snapshot.value.copy(items = out, remote = remote, titles = group(all) { cache.meta[it.metaKey] ?: remoteMeta[it.metaKey] })
     }
+
+    fun setRemote(list: List<Item>, metas: Map<String, Meta>, pattern: Map<String, TrackRule>, show: Map<String, TrackRule>) = synchronized(this) {
+        remote = list; remoteMeta = metas; remotePattern = pattern; remoteShow = show
+        rebuild()
+    }
+
+    /** Pictures for remote titles have arrived: draw them. */
+    fun artArrived() { artVersion.value += 1 }
+    /** Goes up when pictures arrive from a computer, so screens that looked one up draw again. */
+    val artVersion = MutableStateFlow(0)
+
+    fun item(id: String): Item? = snapshot.value.let { s -> s.items.firstOrNull { it.id == id } ?: s.remote.firstOrNull { it.id == id } }
+
+    private fun editRemote(id: String, f: (Item) -> Item) { remote = remote.map { if (it.id == id) f(it) else it } }
 
     private fun fetchMeta() {
         val seen = mutableSetOf<String>()
@@ -116,7 +158,11 @@ class Library(val root: File, private val data: File, private val platform: Plat
 
     // MARK: Watching
 
-    fun markPlayed(item: Item) = synchronized(this) { state.played[item.id] = System.currentTimeMillis().toDouble(); saveState(); rebuild() }
+    fun markPlayed(item: Item) = synchronized(this) {
+        if (item.away != null) editRemote(item.id) { it.copy(lastPlayed = System.currentTimeMillis()) }
+        else { state.played[item.id] = System.currentTimeMillis().toDouble(); saveState() }
+        rebuild()
+    }
 
     fun episodeAfter(item: Item): Item? {
         val show = titles.firstOrNull { it.id == "show:${item.showKey}" } ?: return null
@@ -124,20 +170,32 @@ class Library(val root: File, private val data: File, private val platform: Plat
         return if (i >= 0) show.episodes.getOrNull(i + 1) else null
     }
 
-    fun setResume(id: String, t: Double, final: Boolean = false) = synchronized(this) {
+    fun setResume(id: String, t: Double, final: Boolean = false) {
+        // The computer is told outside this library's lock (it takes its own).
+        val away = synchronized(this) { remote.firstOrNull { it.id == id }?.also { editRemote(id) { r -> r.copy(resume = t) }; rebuild() } }
+        if (away != null) remoteHook?.invoke(away, t, null, final) else setLocalResume(id, t, final)
+    }
+
+    private fun setLocalResume(id: String, t: Double, final: Boolean) = synchronized(this) {
         if (t > 1) state.resume[id] = t else state.resume.remove(id)
         if (final || System.currentTimeMillis() - lastSave > 10_000) saveState()
         rebuild()
     }
 
-    fun setWatched(list: List<Item>, on: Boolean) = synchronized(this) {
-        for (it in list) if (on) state.watched[it.id] = System.currentTimeMillis().toDouble() else state.watched.remove(it.id)
-        saveState(); rebuild()
+    fun setWatched(list: List<Item>, on: Boolean) {
+        synchronized(this) {
+            for (it in list) {
+                if (it.away != null) editRemote(it.id) { r -> r.copy(watched = on) }
+                else if (on) state.watched[it.id] = System.currentTimeMillis().toDouble() else state.watched.remove(it.id)
+            }
+            saveState(); rebuild()
+        }
+        for (it in list) if (it.away != null) remoteHook?.invoke(it, null, on, true)
     }
 
     /** Deletes the files, and a release folder once it holds no other video. Blocks. */
     fun delete(list: List<Item>) {
-        for (it in list) {
+        for (it in list.filter { i -> i.away == null }) {
             it.file.delete()
             thumbFile(it.file).delete()
             synchronized(this) { state.resume.remove(it.id) }
@@ -151,7 +209,10 @@ class Library(val root: File, private val data: File, private val platform: Plat
 
     // MARK: Audio / subtitle choice (same rules as every other Reel)
 
-    fun trackChoice(item: Item) = synchronized(this) { TrackPicker.choose(item, state.rulesByPattern[item.trackSignature], item.showKey?.let { state.rulesByShow[it] }) }
+    fun trackChoice(item: Item) = synchronized(this) { 
+        TrackPicker.choose(item, state.rulesByPattern[item.trackSignature] ?: remotePattern[item.trackSignature],
+            item.showKey?.let { state.rulesByShow[it] ?: remoteShow[it] })
+    }
 
     fun setTrackRule(item: Item, audio: Track?, sub: Track?, subOff: Boolean) = synchronized(this) {
         val rule = TrackRule(audio?.let(::TrackRef), if (subOff) null else sub?.let(::TrackRef), subOff)

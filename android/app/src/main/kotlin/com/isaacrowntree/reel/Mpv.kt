@@ -20,6 +20,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import reel.Item
 import reel.Kind
 import reel.Library
+import reel.Remote
 import reel.Platform
 import reel.Probe
 import reel.Track
@@ -110,7 +111,7 @@ data class PlayerState(
 )
 
 /** What's playing. One mpv for the life of a viewing; closed when the player screen closes. */
-class Player(private val context: Context, private val lib: Library) {
+class Player(private val context: Context, private val lib: Library, private val remote: Remote) {
     val state = MutableStateFlow(PlayerState())
     private val main = Handler(Looper.getMainLooper())
     private var mpv: MPVLib? = null
@@ -128,14 +129,21 @@ class Player(private val context: Context, private val lib: Library) {
         state.value = PlayerState(item = it, position = at, duration = it.probe.duration, loading = true)
         m.setPropertyString("start", if (at > 1) "%.2f".format(at) else "none")
         m.setPropertyBoolean("pause", false)
-        m.command(arrayOf("loadfile", it.file.path, "replace"))
+        // A video on the computer plays from an address on this phone that reads it from there.
+        val source = if (it.away == null) it.file.path else remote.address(it) ?: run { state.update { s -> s.copy(loading = false, failed = true) }; return }
+        remote.playing = it.away != null
+        m.command(arrayOf("loadfile", source, "replace"))
     }
 
     private fun start(): MPVLib? {
         val m = runCatching { MPVLib.create(context) }.getOrNull() ?: return null
         for ((k, v) in listOf("vo" to "gpu", "gpu-context" to "android", "opengl-es" to "yes", "hwdec" to "mediacodec,mediacodec-copy",
             "ao" to "audiotrack,opensles", "keep-open" to "yes", "config" to "no", "force-window" to "no", "audio-display" to "no",
-            "sub-scale-with-window" to "yes", "subs-fallback" to "yes")) m.setOptionString(k, v)
+            "sub-scale-with-window" to "yes", "subs-fallback" to "yes",
+            // For a video played from a computer: a modest read-ahead (a phone's memory), and pick the stream back
+            // up if the connection blips.
+            "demuxer-max-bytes" to "64MiB", "demuxer-max-back-bytes" to "24MiB",
+            "stream-lavf-o" to "reconnect=1,reconnect_streamed=1,reconnect_delay_max=4")) m.setOptionString(k, v)
         m.init()
         m.addObserver(object : Events() {
             override fun eventProperty(property: String, value: Double) { main.post { number(property, value) } }
@@ -218,7 +226,7 @@ class Player(private val context: Context, private val lib: Library) {
         val next = if (item.kind == Kind.EPISODE && s.duration > 0 && s.duration - v < 20) lib.episodeAfter(item) else null
         state.update { it.copy(position = v, upNext = next) }
         if (Math.abs(v - lastSaved) >= 5) save(false)
-        if (s.duration > 0 && v / s.duration >= 0.92 && lib.items.firstOrNull { it.id == item.id }?.watched == false) lib.setWatched(listOf(item), true)
+        if (s.duration > 0 && v / s.duration >= 0.92 && lib.item(item.id)?.watched == false) lib.setWatched(listOf(item), true)
     }
 
     private fun flag(name: String, v: Boolean) {
@@ -246,10 +254,11 @@ class Player(private val context: Context, private val lib: Library) {
         lib.setWatched(listOf(cur), true)
         lib.setResume(cur.id, 0.0, true)
         val next = if (cur.kind == Kind.EPISODE) lib.episodeAfter(cur) else null
-        if (next != null) play(lib.items.firstOrNull { it.id == next.id } ?: next) else close(saving = false)
+        if (next != null) play(lib.item(next.id) ?: next) else close(saving = false)
     }
 
     fun close(saving: Boolean = true) {
+        remote.playing = false
         if (saving) save(true)
         val m = mpv
         mpv = null

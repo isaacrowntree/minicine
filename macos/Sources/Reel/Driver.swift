@@ -111,7 +111,7 @@ import Foundation
             return ["ok": true, "running": ApiServer.shared.running, "endpoint": ApiServer.endpoint, "error": ApiServer.shared.error as Any? ?? NSNull()]
         case "devices":
             let d = Devices.shared
-            return ["ok": true, "device": d.id, "code": d.pairingCode ?? NSNull(), "port": d.port.map { Int($0) } ?? NSNull(),
+            return ["ok": true, "device": d.id, "awake": Awake.active, "code": d.pairingCode ?? NSNull(), "port": d.port.map { Int($0) } ?? NSNull(),
                     "peers": d.peers.map { ["id": $0.id, "name": $0.name, "nearby": d.isNearby($0)] as [String: Any] },
                     "jobs": d.jobs.map { j in
                         ["title": j.title, "incoming": j.incoming, "move": j.move, "done": j.done, "total": j.total, "line": j.summary,

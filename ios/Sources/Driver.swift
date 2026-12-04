@@ -48,10 +48,11 @@ import Network
     private static func handle(_ r: [String: Any], _ lib: Library) async -> [String: Any] {
         let p = lib.player
         let d = Devices.shared
-        func item(_ path: String? = r["path"] as? String) -> Item? { lib.items.first { $0.url.path == path } }
+        func where_(_ i: Item) -> String { i.url.isFileURL ? i.url.path : i.url.absoluteString }
+        func item(_ path: String? = r["path"] as? String) -> Item? { lib.items.first { $0.url.path == path } ?? lib.remote.first { $0.url.absoluteString == path } }
         func json(_ i: Item) -> [String: Any] {
             let t = lib.trackChoice(i).resolved(for: i)
-            return ["path": i.url.path, "title": i.title, "kind": "\(i.kind)", "resume": i.resume, "watched": i.watched,
+            return ["path": where_(i), "remote": i.away != nil, "size": i.size, "title": i.title, "kind": "\(i.kind)", "resume": i.resume, "watched": i.watched,
                     "played": i.lastPlayed != nil, "audio": t.audio?.n ?? NSNull(), "sub": t.sub?.n ?? NSNull()]
         }
         func peer() -> Peer? { d.peers.first { $0.id == r["peer"] as? String } }
@@ -60,6 +61,9 @@ import Network
         case "library":
             await wait(120) { lib.loaded }
             return ["ok": lib.loaded, "items": lib.items.sorted { $0.url.path < $1.url.path }.map(json)]
+        case "remote":      // what a nearby paired computer has, as this phone shows it (played from there, not copied)
+            await Remote.shared.refreshAll()
+            return ["ok": true, "items": lib.remote.sorted { $0.url.absoluteString < $1.url.absoluteString }.map(json)]
         case "item":
             guard let i = item() else { return ["ok": false, "error": "no such item"] }
             return ["ok": true, "item": json(i)]
@@ -72,7 +76,7 @@ import Network
             lib.play(i, fromStart: r["fromStart"] as? Bool ?? false)
             return ["ok": true]
         case "player":
-            return ["ok": true, "active": p.isActive, "path": p.item?.url.path ?? NSNull(), "position": p.position, "duration": p.duration,
+            return ["ok": true, "active": p.isActive, "path": p.item.map(where_) ?? NSNull(), "position": p.position, "duration": p.duration,
                     "paused": p.paused, "aid": p.aid ?? NSNull(), "sid": p.sid ?? NSNull()]
         case "player-pause": p.togglePause(); return ["ok": true]
         case "player-seek": p.seek(to: r["to"] as? Double ?? 0); return ["ok": true]
@@ -80,6 +84,7 @@ import Network
         case "show":        // which screen is up: `tab` (0 library, 1 devices), `path` (that video's title page), `search`
             let nav = Nav.shared
             nav.tab = r["tab"] as? Int ?? 0
+            nav.nudge = (r["nudge"] as? Double).map { CGFloat($0) }
             if let i = item(), let t = lib.titles.first(where: { $0.type == .show ? $0.episodes.contains { $0.id == i.id } : $0.item.id == i.id }) {
                 nav.path = [Route(id: t.id, source: r["from"] as? String ?? "Films")]
             } else { nav.path = r["search"] as? Bool == true ? [.search] : [] }

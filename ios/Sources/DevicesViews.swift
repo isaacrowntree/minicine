@@ -29,6 +29,15 @@ struct DevicesView: View {
                 } header: { Text("Paired devices") } footer: {
                     if !devices.peers.isEmpty { Text("Keep Reel open on both while something transfers. If it’s interrupted, start it again and it carries on from where it stopped.") }
                 }
+                if devices.peers.contains(where: { $0.platform == "mac" }) {
+                    Section {
+                        Toggle("Show My Mac’s Library", isOn: Binding(get: { Remote.shared.enabled }, set: { Remote.shared.enabled = $0 }))
+                    } footer: {
+                        Text(Remote.shared.showing.isEmpty
+                             ? "When your Mac is nearby with Reel open, everything on it appears in your library here and plays over Wi-Fi, without copying. Keep anything for later with Keep."
+                             : "Showing \(Remote.shared.showing.map(\.name).joined(separator: " and ")). It plays over Wi-Fi without copying, and your Mac stays awake while you watch.")
+                    }
+                }
                 Section("This \(UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone")") {
                     LabeledContent("Videos", value: "\(lib.items.count) · \(Bytes.text(lib.usedSpace))")
                     LabeledContent("Free space", value: Bytes.text(Bytes.free(at: Paths.documents)))

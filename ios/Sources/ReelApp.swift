@@ -22,6 +22,7 @@ struct ReelApp: App {
                 .onChange(of: phase) { _, p in
                     guard p == .active, Paths.scratch == nil else { return }
                     Devices.shared.restart()            // listeners don't survive the background
+                    StreamProxy.shared.start()
                     Task { await lib.scan() }           // pick up anything added with the Files app
                 }
         }
@@ -58,7 +59,7 @@ struct RootView: View {
             VStack(spacing: 8) {
                 if let t = lib.toast {
                     Text(t).font(.subheadline.weight(.medium)).padding(.horizontal, 16).padding(.vertical, 10)
-                        .background(.ultraThinMaterial, in: Capsule()).transition(.move(edge: .bottom).combined(with: .opacity))
+                        .glass(in: Capsule()).transition(.move(edge: .bottom).combined(with: .opacity))
                 }
                 ForEach(devices.jobs) { TransferBar(job: $0).transition(.move(edge: .bottom).combined(with: .opacity)) }
             }
@@ -95,7 +96,7 @@ struct TransferBar: View {
                 .accessibilityLabel(job.state == .running ? "Stop" : "Dismiss")
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+        .glass(in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.white.opacity(0.1)))
     }
 }

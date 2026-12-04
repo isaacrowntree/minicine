@@ -35,6 +35,11 @@ final class Library: TransferHost {
     private(set) var loaded = false
     private(set) var rulesByPattern: [String: TrackRule] = [:]
     private(set) var rulesByShow: [String: TrackRule] = [:]
+    /// Videos on a paired computer that's nearby: shown with the rest, played from there (Streaming.swift).
+    private(set) var remote: [Item] = []
+    @ObservationIgnored private var remoteMeta: [String: Meta] = [:]
+    @ObservationIgnored private var remotePattern: [String: TrackRule] = [:]
+    @ObservationIgnored private var remoteShow: [String: TrackRule] = [:]
     var toast: String?
     @ObservationIgnored private(set) var toasts: [String] = []     // every message so far (for tests)
     let player = PlayerModel()
@@ -52,6 +57,7 @@ final class Library: TransferHost {
     @ObservationIgnored private var state = State()
     @ObservationIgnored private var rescanPending = false
     @ObservationIgnored private var metaRunning = false
+    @ObservationIgnored private var metaAgain = false
     @ObservationIgnored private var toastTask: Task<Void, Never>?
     @ObservationIgnored private var lastSave = Date.distantPast
 
@@ -68,6 +74,7 @@ final class Library: TransferHost {
         player.lib = self
         Devices.shared.host = self
         Devices.shared.apply()
+        Remote.shared.start(self)
         Task { await scan() }
     }
 
@@ -98,15 +105,35 @@ final class Library: TransferHost {
         saveCache()
         loaded = true
         scanning = false
-        if rescanPending { rescanPending = false; await scan() } else { await fetchMeta() }
+        // Artwork comes from the internet: it never holds up a scan (so never a transfer waiting on one).
+        if rescanPending { rescanPending = false; await scan() } else { Task { await fetchMeta() } }
     }
 
-    private func rebuild() { titles = Library.group(items) { cache.meta[$0.metaKey] ?? nil } }
+    private func rebuild() {
+        // A video that's also on this phone is shown once, as the copy here.
+        let here = Set(items.map { "\($0.url.lastPathComponent)|\($0.size)" })
+        let all = items + remote.filter { !here.contains("\($0.url.lastPathComponent)|\($0.size)") }
+        titles = Library.group(all) { (cache.meta[$0.metaKey] ?? nil) ?? remoteMeta[$0.metaKey] }
+    }
+
+    func setRemote(_ list: [Item], metas: [String: Meta], pattern: [String: TrackRule], show: [String: TrackRule]) {
+        remoteMeta = metas; remotePattern = pattern; remoteShow = show
+        if list != remote || !list.isEmpty { remote = list; rebuild() }
+    }
+
+    /// Pictures for remote titles have arrived: anything that looked one up is drawn again.
+    func artArrived() { artVersion += 1 }
+    private(set) var artVersion = 0
+
+    func item(_ id: String) -> Item? { items.first { $0.id == id } ?? remote.first { $0.id == id } }
 
     private func fetchMeta() async {
-        guard !metaRunning else { return }
+        guard !metaRunning else { metaAgain = true; return }
         metaRunning = true
-        defer { metaRunning = false }
+        defer {
+            metaRunning = false
+            if metaAgain { metaAgain = false; Task { await fetchMeta() } }
+        }
         var seen = Set<String>()
         for it in items where it.kind != .video {
             let k = it.metaKey
@@ -123,10 +150,12 @@ final class Library: TransferHost {
     // MARK: Watching
 
     func play(_ item: Item, fromStart: Bool = false) {
-        state.played[item.id] = Date().timeIntervalSince1970 * 1000
-        saveState()
+        if item.away == nil {
+            state.played[item.id] = Date().timeIntervalSince1970 * 1000
+            saveState()
+        }
         update(item.id) { $0.lastPlayed = Date() }
-        player.play(items.first { $0.id == item.id } ?? item, fromStart: fromStart)
+        player.play(self.item(item.id) ?? item, fromStart: fromStart)
     }
 
     func episode(after item: Item) -> Item? {
@@ -136,29 +165,37 @@ final class Library: TransferHost {
     }
 
     func setResume(_ id: String, _ t: Double, final: Bool = false) {
+        if let away = remote.first(where: { $0.id == id }) {
+            update(id) { $0.resume = t }
+            Remote.shared.mark(away, resume: t, final: final)
+            return
+        }
         state.resume[id] = t > 1 ? t : nil
         if final || Date().timeIntervalSince(lastSave) > 10 { saveState() }
         update(id) { $0.resume = t }
     }
 
     func setWatched(_ list: [Item], _ on: Bool) {
-        for it in list { state.watched[it.id] = on ? Date().timeIntervalSince1970 * 1000 : nil }
+        for it in list where it.away == nil { state.watched[it.id] = on ? Date().timeIntervalSince1970 * 1000 : nil }
         saveState()
         let ids = Set(list.map(\.id))
         items = items.map { var i = $0; if ids.contains(i.id) { i.watched = on }; return i }
+        for it in list where it.away != nil { Remote.shared.mark(it, watched: on) }
+        remote = remote.map { var i = $0; if ids.contains(i.id) { i.watched = on }; return i }
         rebuild()
     }
 
     private func update(_ id: String, _ f: (inout Item) -> Void) {
-        guard let i = items.firstIndex(where: { $0.id == id }) else { return }
-        f(&items[i])
+        if let i = items.firstIndex(where: { $0.id == id }) { f(&items[i]) }
+        else if let i = remote.firstIndex(where: { $0.id == id }) { f(&remote[i]) }
+        else { return }
         rebuild()
     }
 
     /// Deletes the files (there's no Trash on a phone), and a release folder once it holds no other video.
     func delete(_ list: [Item]) {
         let fm = FileManager.default
-        for it in list {
+        for it in list where it.url.isFileURL {
             try? fm.removeItem(at: it.url)
             try? fm.removeItem(at: thumbFile(forVideoAt: it.url))
             state.resume[it.id] = nil
@@ -176,7 +213,8 @@ final class Library: TransferHost {
     // MARK: Audio / subtitle choice (same rules as the Mac)
 
     func trackChoice(_ item: Item) -> TrackChoice {
-        TrackPicker.choose(item, pattern: rulesByPattern[item.trackSignature], show: item.showKey.flatMap { rulesByShow[$0] })
+TrackPicker.choose(item, pattern: rulesByPattern[item.trackSignature] ?? remotePattern[item.trackSignature],
+                           show: item.showKey.flatMap { rulesByShow[$0] ?? remoteShow[$0] })
     }
 
     func setTrackRule(_ item: Item, audio: Track?, sub: Track?, subOff: Bool) {
@@ -213,9 +251,19 @@ final class Library: TransferHost {
 
     func meta(for item: Item) -> Meta? { cache.meta[item.metaKey] ?? nil }
 
-    func thumbFile(forVideoAt url: URL) -> URL { Paths.thumbs.appending(path: "\(Library.id(for: Paths.rel(url)))-w1920.jpg") }
+    func thumbFile(forVideoAt url: URL) -> URL {
+        if url.scheme == Remote.scheme, let peer = url.host, url.pathComponents.count >= 3 { return Remote.thumbFile(peer: peer, id: url.pathComponents[1]) }
+        return local(thumbFor: url)
+    }
+    private func local(thumbFor url: URL) -> URL { Paths.thumbs.appending(path: "\(Library.id(for: Paths.rel(url)))-w1920.jpg") }
 
-    func record(for item: Item) async -> Record {
+    func mark(_ id: String, resume: Double?, watched: Bool?) {
+        guard let it = items.first(where: { $0.id == id }) else { return }
+        if let resume { setResume(id, resume, final: true) }
+        if let watched { setWatched([it], watched) }
+    }
+
+    func record(for item: Item, light: Bool) async -> Record {
         let parent = item.url.deletingLastPathComponent()
         let inRoot = parent.resolvingSymlinksInPath() == Paths.documents.resolvingSymlinksInPath()
         let mtime = (try? item.url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate?.timeIntervalSince1970 ?? 0

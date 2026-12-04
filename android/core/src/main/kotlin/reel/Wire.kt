@@ -90,6 +90,7 @@ data class Msg(
     val titles: List<RemoteTitle>? = null, val items: List<Record>? = null, val metas: Map<String, Meta>? = null,
     val move: Boolean? = null, val ids: List<String>? = null, val id: String? = null, val offset: Long? = null,
     val aux: List<String>? = null, val reason: String? = null, val key: String? = null, val size: Long? = null,
+    val resume: Double? = null, val watched: Boolean? = null, val more: Boolean? = null,
 )
 
 @Serializable data class Plain(val v: Int, val from: String, val mode: String, val nonce: String /* base64 */)

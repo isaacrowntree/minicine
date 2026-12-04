@@ -443,10 +443,10 @@ final class Library: TransferHost {
 
     func thumbFile(forVideoAt url: URL) -> URL { Paths.thumbs.appending(path: "\(Library.id(for: url.path))-w1920.jpg") }
 
-    func record(for item: Item) async -> Record {
+    func record(for item: Item, light: Bool) async -> Record {
         let m = meta(item)
         // A phone can't cut a frame from a video itself: send one when no official picture will stand in.
-        if m?.backdrop == nil || (item.kind == .episode && m?.episode(item.season, item.episode)?.still == nil) {
+        if !light, m?.backdrop == nil || (item.kind == .episode && m?.episode(item.season, item.episode)?.still == nil) {
             _ = await Thumbnailer.thumbnail(for: item, gate: Library.thumbGate)
         }
         let parent = item.url.deletingLastPathComponent().standardizedFileURL
@@ -488,6 +488,18 @@ final class Library: TransferHost {
         if lines.isEmpty { try? FileManager.default.removeItem(at: f); return }
         try? FileManager.default.createDirectory(at: Paths.watchLater, withIntermediateDirectories: true)
         try? (lines.joined(separator: "\n") + "\n").write(to: f, atomically: true, encoding: .utf8)
+    }
+
+    /// A phone played this from here: its place in the film is this Mac's too.
+    func mark(_ id: String, resume: Double?, watched on: Bool?) {
+        guard let it = items.first(where: { $0.id == id }) else { return }
+        if let resume {
+            Library.setResume(resume, for: it.url.path)
+            played[id] = Date().timeIntervalSince1970 * 1000
+            saveState()
+        }
+        if let on, on != (watched[id] != nil) { setWatched([it], on) }
+        refreshResume()
     }
 
     func removeMoved(_ list: [Item]) {

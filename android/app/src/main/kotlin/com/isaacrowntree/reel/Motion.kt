@@ -1,5 +1,14 @@
 package com.isaacrowntree.reel
 
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
@@ -36,6 +45,26 @@ import java.io.File
 
 private val shown = mutableSetOf<String>()
 
+/** The scopes of the screen change in progress, so a card's picture can travel into the page it opens (and back). */
+@OptIn(ExperimentalSharedTransitionApi::class)
+val LocalShared = compositionLocalOf<SharedTransitionScope?> { null }
+val LocalScreen = compositionLocalOf<AnimatedVisibilityScope?> { null }
+
+/** A picture that flies between two screens: the same `key` on the card and on the page it opens. */
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+fun Modifier.flight(key: String, shape: Shape = RectangleShape): Modifier {
+    val shared = LocalShared.current ?: return this
+    val screen = LocalScreen.current ?: return this
+    return with(shared) {
+        this@flight.sharedBounds(rememberSharedContentState(key), screen,
+            enter = fadeIn(tween(220)), exit = fadeOut(tween(220)),
+            boundsTransform = { _, _ -> spring(dampingRatio = 0.86f, stiffness = 260f) },
+            resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
+            clipInOverlayDuringTransition = OverlayClip(shape))
+    }
+}
+
 /** Fades and rises into place the first time it appears; later appearances are instant. */
 fun Modifier.reveal(id: String, index: Int = 0): Modifier = composed {
     val first = remember(id) { shown.add(id) }
@@ -44,6 +73,16 @@ fun Modifier.reveal(id: String, index: Int = 0): Modifier = composed {
         if (first) { delay(minOf(index * 60L, 420L)); a.animateTo(1f, spring(dampingRatio = 0.85f, stiffness = 110f)) }
     }
     graphicsLayer { alpha = a.value; translationY = (1 - a.value) * 18.dp.toPx() }
+}
+
+/** A card in a shelf eases in from the edge of the row as it scrolls into view (the iPhone's `shelfEdge`). */
+fun Modifier.shelfEdge(): Modifier = composed {
+    var off by remember { mutableFloatStateOf(0f) }
+    val screen = LocalConfiguration.current.screenWidthDp * LocalDensity.current.density
+    onGloballyPositioned { c ->
+        val x = c.positionInRoot().x; val w = c.size.width.toFloat()
+        off = if (w <= 0f) 0f else maxOf(-x, x + w - screen, 0f).div(w).coerceIn(0f, 1f)
+    }.graphicsLayer { alpha = 1 - 0.45f * off; scaleX = 1 - 0.07f * off; scaleY = scaleX }
 }
 
 /** A card or button that gives a little under the finger. */

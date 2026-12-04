@@ -46,7 +46,7 @@ struct PlayerScreen: View {
                         Text(clock(s)).font(.system(size: 34, weight: .semibold).monospacedDigit())
                         Text((s >= from ? "+" : "−") + clock(abs(s - from))).font(.subheadline.monospacedDigit()).foregroundStyle(.white.opacity(0.7))
                     }
-                    .padding(.horizontal, 22).padding(.vertical, 12).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16)).allowsHitTesting(false)
+                    .padding(.horizontal, 22).padding(.vertical, 12).glass(in: RoundedRectangle(cornerRadius: 16)).allowsHitTesting(false)
                 }
                 if controls && !p.failed && dragFrom == nil { overlay.transition(.opacity) }
                 if let next = p.upNext, !controls { upNext(next).transition(.move(edge: .trailing).combined(with: .opacity)) }
@@ -84,7 +84,7 @@ struct PlayerScreen: View {
 
     private func skipBubble(_ forward: Bool) -> some View {
         Image(systemName: forward ? "goforward.10" : "gobackward.10").font(.system(size: 34, weight: .medium))
-            .padding(18).background(.ultraThinMaterial, in: Circle()).transition(.scale(scale: 0.7).combined(with: .opacity))
+            .padding(18).glass(in: Circle()).transition(.scale(scale: 0.7).combined(with: .opacity))
     }
 
     /// Shows the controls, then hides them after a few seconds of playing.
@@ -104,7 +104,7 @@ struct PlayerScreen: View {
                 .ignoresSafeArea().allowsHitTesting(false)
             VStack {
                 HStack(spacing: 12) {
-                    Button { p.close() } label: { Image(systemName: "chevron.down").font(.title3.weight(.semibold)).frame(width: 44, height: 44).background(.ultraThinMaterial, in: Circle()) }
+                    Button { p.close() } label: { Image(systemName: "chevron.down").font(.title3.weight(.semibold)).frame(width: 44, height: 44).glass(in: Circle()) }
                         .accessibilityLabel("Close")
                     VStack(alignment: .leading, spacing: 1) {
                         Text(show?.displayTitle ?? item?.title ?? "").font(.headline).lineLimit(1)
@@ -129,7 +129,7 @@ struct PlayerScreen: View {
                     Button { skip(false) } label: { Image(systemName: "gobackward.10").font(.system(size: 30)).frame(width: 60, height: 60) }.accessibilityLabel("Back 10 seconds")
                     Button { Haptic.tap(); p.togglePause() } label: {
                         Image(systemName: p.paused ? "play.fill" : "pause.fill").font(.system(size: 40)).contentTransition(.symbolEffect(.replace))
-                            .frame(width: 84, height: 84).background(.ultraThinMaterial, in: Circle())
+                            .frame(width: 84, height: 84).glass(in: Circle())
                     }
                     .accessibilityLabel(p.paused ? "Play" : "Pause")
                     Button { skip(true) } label: { Image(systemName: "goforward.10").font(.system(size: 30)).frame(width: 60, height: 60) }.accessibilityLabel("Forward 10 seconds")
@@ -160,7 +160,7 @@ struct PlayerScreen: View {
                 }
                 .frame(maxWidth: 190, alignment: .leading)
             }
-            .padding(8).padding(.trailing, 8).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .padding(8).padding(.trailing, 8).glass(in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(PressStyle())
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(24)
@@ -172,7 +172,7 @@ struct PlayerScreen: View {
             ForEach(audio ? item.audioTracks : item.subTracks) { t in
                 Button { pick(t) } label: { if t.n == current { Label(t.label, systemImage: "checkmark") } else { Text(t.label) } }
             }
-        } label: { Image(systemName: icon).font(.body).frame(width: 44, height: 44).background(.ultraThinMaterial, in: Circle()) }
+        } label: { Image(systemName: icon).font(.body).frame(width: 44, height: 44).glass(in: Circle()) }
             .accessibilityLabel(audio ? "Audio" : "Subtitles")
     }
 

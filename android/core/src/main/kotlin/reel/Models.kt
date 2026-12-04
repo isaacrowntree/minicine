@@ -70,9 +70,14 @@ data class Meta(
     fun episode(season: Int?, number: Int?) = episodes?.firstOrNull { it.season == (season ?: 1) && it.episode == number }
 }
 
+/** A video on another device: that device, and its id for the video. */
+data class Away(val peer: String, val id: String)
+
 data class Item(
     val id: String, val file: File, val rel: String, val title: String, val year: Int?, val season: Int?, val episode: Int?,
     val kind: Kind, val probe: Probe, val size: Long, val added: Long, val resume: Double, val lastPlayed: Long?, val watched: Boolean,
+    /** Set for a video that lives on a paired computer and plays from there (`file` is where it would be here). */
+    val away: Away? = null,
 ) {
     val audioTracks get() = probe.tracks?.filter { it.type == "audio" } ?: emptyList()
     val subTracks get() = probe.tracks?.filter { it.type == "sub" } ?: emptyList()
@@ -112,6 +117,9 @@ data class Title(
     val displayTitle get() = meta?.tmdbTitle ?: title
     val displayYear get() = meta?.year ?: item.year
     val files get() = if (type == TitleType.SHOW) episodes else listOf(item)
+    /** What's really on this phone, and whether none of it is. */
+    val here get() = files.filter { it.away == null }
+    val away get() = here.isEmpty()
     val playLabel
         get() = if (item.inProgress) (if (type == TitleType.SHOW) "Resume ${item.epLabel}" else "Resume")
         else if (type == TitleType.SHOW) "Play ${item.epLabel}" else "Play"

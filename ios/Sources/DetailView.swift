@@ -9,7 +9,8 @@ struct DetailView: View {
     @State private var expanded = false
     @State private var season: Int?
 
-    private var list: [Item] { title.type == .show ? title.episodes : [title.item] }
+    private var list: [Item] { title.files }
+    private var here: [Item] { list.filter { $0.away == nil } }
     private var seasons: [Int] { Array(Set(title.episodes.map { $0.season ?? 1 })).sorted() }
 
     var body: some View {
@@ -25,6 +26,10 @@ struct DetailView: View {
                     if title.type == .show { episodes.reveal("d-eps-" + title.id, 4) }
                     Text(title.type == .show ? "\(title.episodes.count) files · \(Bytes.text(title.episodes.map(\.size).reduce(0, +)))" : it.techLine)
                         .font(.caption2).foregroundStyle(Color.dim)
+                    if let name = list.lazy.compactMap({ Remote.shared.name(of: $0) }).first {
+                        Label(here.isEmpty ? "On \(name). Plays from there over Wi-Fi, without copying." : "Some of this is on \(name), and plays from there over Wi-Fi.", systemImage: "laptopcomputer")
+                            .font(.caption2).foregroundStyle(Color.dim)
+                    }
                 }
                 .padding(.horizontal, 16)
             }
@@ -44,7 +49,7 @@ struct DetailView: View {
         .task(id: art) { await Ambient.shared.load(art) }
         .confirmationDialog("Delete “\(title.displayTitle)”?", isPresented: $deleting, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { lib.delete(list); dismiss() }
-        } message: { Text("\(Bytes.text(list.map(\.size).reduce(0, +))). There’s no Trash on a phone: it’s gone for good.") }
+        } message: { Text("\(Bytes.text(here.map(\.size).reduce(0, +))). There’s no Trash on a phone: it’s gone for good.") }
     }
 
     private func header(_ art: URL?) -> some View {
@@ -58,7 +63,7 @@ struct DetailView: View {
             .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.55), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
             .overlay(alignment: .bottomLeading) {
                 Group {
-                    if let logo = title.meta?.logoURL, FileManager.default.fileExists(atPath: logo.path) {
+                    if let logo = lib.logo(title.meta) {
                         FileImage(url: logo, maxPixel: 800, fit: true).frame(width: 230, height: 84).shadow(color: .black.opacity(0.7), radius: 12, y: 3)
                     } else if art != nil {
                         Text(title.displayTitle).font(.system(size: 30, weight: .bold)).shadow(color: .black.opacity(0.7), radius: 10)
@@ -99,10 +104,11 @@ struct DetailView: View {
                 let all = list.allSatisfy(\.watched)
                 if it.inProgress { action("Start Over", "arrow.counterclockwise") { lib.play(it, fromStart: true) } }
                 action(all ? "Watched" : "Mark Watched", all ? "checkmark.circle.fill" : "checkmark.circle", tint: all ? .accent : .white) { lib.setWatched(list, !all) }
-                if !Devices.shared.peers.isEmpty {
-                    Menu { SendButtons(items: list, title: title.displayTitle) } label: { actionLabel("Send", "arrow.up.forward.circle", .white) }.frame(maxWidth: .infinity)
+                if here.count < list.count { action("Keep", "arrow.down.circle") { Remote.shared.keep(list, title: title.displayTitle) } }
+                if !Devices.shared.peers.isEmpty, !here.isEmpty {
+                    Menu { SendButtons(items: here, title: title.displayTitle) } label: { actionLabel("Send", "arrow.up.forward.circle", .white) }.frame(maxWidth: .infinity)
                 }
-                action("Delete", "trash") { deleting = true }
+                if !here.isEmpty { action("Delete", "trash") { deleting = true } }
             }
         }
     }
@@ -161,6 +167,7 @@ struct DetailView: View {
                             .overlay { Image(systemName: "play.fill").font(.footnote).padding(8).background(.black.opacity(0.5), in: Circle()).opacity(e.id == title.item.id ? 1 : 0) }
                             .overlay(alignment: .bottom) { if e.inProgress { Progress(value: e.progress) } }
                             .overlay(alignment: .topTrailing) { if e.watched { WatchedMark() } }
+                            .overlay(alignment: .topLeading) { if e.away != nil && !here.isEmpty { AwayMark() } }
                             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                         VStack(alignment: .leading, spacing: 3) {
                             Text("\(e.episode ?? 0). " + (m?.name.orNil ?? "Episode \(e.episode ?? 0)")).font(.subheadline.weight(.medium)).lineLimit(2).multilineTextAlignment(.leading)
@@ -175,8 +182,12 @@ struct DetailView: View {
                 .contextMenu {
                     Button("Play from the Start", systemImage: "arrow.counterclockwise") { lib.play(e, fromStart: true) }
                     Button(e.watched ? "Mark as Unwatched" : "Mark as Watched", systemImage: e.watched ? "circle" : "checkmark.circle") { lib.setWatched([e], !e.watched) }
-                    SendButtons(items: [e], title: "\(title.displayTitle) \(e.epLabel)")
-                    Button("Delete", systemImage: "trash", role: .destructive) { lib.delete([e]) }
+                    if e.away != nil {
+                        Button("Keep on This \(Keep.device)…", systemImage: "arrow.down.circle") { Remote.shared.keep([e], title: "\(title.displayTitle) \(e.epLabel)") }
+                    } else {
+                        SendButtons(items: [e], title: "\(title.displayTitle) \(e.epLabel)")
+                        Button("Delete", systemImage: "trash", role: .destructive) { lib.delete([e]) }
+                    }
                 }
             }
         }

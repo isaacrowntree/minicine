@@ -750,6 +750,32 @@ class DevicesSuite(ApiSuite):
         DevicesSuite.peer = self.pair(self.r, self.other)
         until(lambda: self.r("devices")["peers"][0]["nearby"] and self.other("devices")["peers"][0]["nearby"], 15, "paired Reels never saw each other nearby")
 
+    @test("devices: the phone plays a video that stays on the Mac, which keeps awake and learns where it got to")
+    def t_stream(self):
+        self.need_pair()
+        phone, name = self.other, "[GroupA] Dub Default Show - 01.mkv"
+        size = self.r.fs.size(self.path(name))
+        def listed():
+            return next((i for i in phone("remote")["items"] if urllib.parse.unquote(i["path"]).endswith("/" + name)), None)
+        it = until(listed, 30, lambda: f"the Mac's video never showed on the phone: {phone('remote')}")
+        assert it["remote"] and it["size"] == size and (it["audio"], it["sub"]) == (2, 2), it
+        assert not self.theirs(name), "it should not have been copied"
+        phone("play", path=it["path"], fromStart=True)
+        def playing(after):
+            s = phone("player")
+            return s if s["active"] and s["path"] == it["path"] and s["aid"] == 2 and s["sid"] == 2 and s["position"] > after else None
+        s = until(lambda: playing(1), 40, lambda: f"it never played from the Mac: {phone('player')}")
+        assert s["duration"] > 25, s
+        assert self.r("devices")["awake"], "the Mac should hold itself awake while a phone plays from it"
+        phone("player-seek", to=14.0)
+        until(lambda: playing(14), 20, lambda: f"seeking didn't carry on playing: {phone('player')}")
+        phone("player-stop")
+        def carried():
+            r = self.r("item", path=self.path(name))["item"]["resume"]
+            return r if 13 < r < 26 else None
+        until(carried, 20, lambda: f"the Mac never learnt where the phone got to: {self.r('item', path=self.path(name))}")
+        assert not self.theirs(name) and self.r.fs.size(self.path(name)) == size, "playing must not copy or change the file"
+
     @test("devices: a copy arrives identical, with where you left off")
     def t_copy(self):
         self.need_pair()
@@ -900,7 +926,7 @@ def phone_main(kind, only, fixtures):
             app = phone.start()
             videos = a_mac(True)
             DevicesSuite.peer, DevicesSuite.other, DevicesSuite.other_dir = None, app, app("hello")["root"]
-            go(DevicesSuite(mac, videos), DEVICES)
+            go(DevicesSuite(mac, videos), DEVICES[:1] + ["t_stream"] + DEVICES[1:])
     finally:
         finish()
         phone.stop()

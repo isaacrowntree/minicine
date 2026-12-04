@@ -194,8 +194,10 @@ class Devices(private val data: File, private val host: TransferHost, private va
         else "No nearby device is showing that code. Check it and try again.")
     }
 
-    private fun add(p: Peer) {
-        state.update { it.copy(peers = it.peers.filter { o -> o.id != p.id } + p) }
+    /** `paired`: this device was showing the code, which stops working in the same moment the peer appears. */
+    private fun add(p: Peer, paired: Boolean = false) {
+        if (paired) pairingStamp = 0
+        state.update { it.copy(peers = it.peers.filter { o -> o.id != p.id } + p, pairingCode = if (paired) null else it.pairingCode) }
         save(); apply(); publishNearby()
     }
 
@@ -264,8 +266,7 @@ class Devices(private val data: File, private val host: TransferHost, private va
             val peer: Peer
             if (pairing) {
                 peer = Peer(first.from, theirs.name ?: "Device", theirs.platform ?: "mac", Wire.b64(Wire.derive(key, salt, "reel v1 peer")))
-                add(peer)
-                stopPairing()
+                add(peer, paired = true)
                 host.note("Paired with ${peer.name}")
             } else {
                 peer = state.value.peers.first { it.id == first.from }
@@ -303,6 +304,56 @@ class Devices(private val data: File, private val host: TransferHost, private va
             m.free?.let { f -> state.update { it.copy(free = it.free + (peer.id to f)) } }
             return m.titles ?: emptyList()
         } finally { ch.close() }
+    }
+
+    /** Connects to a paired device and asks it for one thing; the caller reads the answer and closes the channel. Blocks. */
+    fun open(peer: Peer, ask: Msg): Channel {
+        val ch = connect(peer)
+        try { ch.send(ask) } catch (e: Exception) { ch.close(); throw e }
+        return ch
+    }
+
+    /** Every video on the other device, with what's known about each (to show its library here and play from it). Blocks. */
+    fun catalog(peer: Peer): Pair<List<Record>, Map<String, Meta>> {
+        val ch = open(peer, Msg("catalog"))
+        try {
+            val items = mutableListOf<Record>()
+            val metas = mutableMapOf<String, Meta>()
+            while (true) {
+                val m = ch.expect("catalog")
+                items += m.items ?: emptyList()
+                for ((k, v) in m.metas ?: emptyMap()) metas.putIfAbsent(k, v)
+                if (m.more != true) break
+            }
+            runCatching { ch.send(Msg("bye")) }
+            return items to metas
+        } finally { ch.close() }
+    }
+
+    /** Fetches artwork files (`keys`: "art/<file>") and videos' frames (`ids`) from the other device. Blocks. */
+    fun art(peer: Peer, keys: List<String>, ids: List<String>, save: (key: String, id: String?, bytes: ByteArray) -> Unit) {
+        val ch = open(peer, Msg("art", ids = ids, aux = keys))
+        try {
+            while (true) {
+                val head = ch.expect()
+                if (head.t == "end") break
+                val size = head.size ?: -1
+                if (head.t != "aux" || head.key == null || size < 0 || size >= (64 shl 20)) throw TransferException("The other device sent something unexpected")
+                val data = java.io.ByteArrayOutputStream()
+                while (data.size() < size) {
+                    val f = ch.receive() as? Channel.Frame.Bytes ?: throw TransferException("The other device sent something unexpected")
+                    data.write(f.data)
+                }
+                if (data.size() > 0) save(head.key, head.id, data.toByteArray())
+            }
+            runCatching { ch.send(Msg("bye")) }
+        } finally { ch.close() }
+    }
+
+    /** Tells the device a video was played from where it got to. Blocks. */
+    fun mark(peer: Peer, id: String, resume: Double?, watched: Boolean?) {
+        val ch = open(peer, Msg("mark", id = id, resume = resume, watched = watched))
+        try { ch.expect("ok"); runCatching { ch.send(Msg("bye")) } } finally { ch.close() }
     }
 
     fun askSending(list: List<Item>, title: String, peer: Peer) {
@@ -395,10 +446,11 @@ class Devices(private val data: File, private val host: TransferHost, private va
         return if (list.size == 1) f.title else if (list.map { it.title }.toSet().size == 1) "${f.title} (${list.size} episodes)" else "${f.title} and ${list.size - 1} more"
     }
 
-    private fun listing(): List<RemoteTitle> = host.titles.map { t ->
-        RemoteTitle(t.id, t.type.name.lowercase(), t.displayTitle, t.displayYear, t.files.sumOf { it.size }, t.files.map { it.id },
-            episodes = if (t.type == TitleType.SHOW) t.episodes.map { e -> RemoteEpisode(e.id, e.epLabel, t.meta?.episode(e.season, e.episode)?.name, e.size, e.watched) } else null,
-            art = t.meta?.poster ?: t.meta?.backdrop, watched = t.files.all { it.watched }, progress = t.item.progress)
+    // Only what's really on this device (the phone also shows what it can play from a computer).
+    private fun listing(): List<RemoteTitle> = host.titles.filter { it.here.isNotEmpty() }.map { t ->
+        RemoteTitle(t.id, t.type.name.lowercase(), t.displayTitle, t.displayYear, t.here.sumOf { it.size }, t.here.map { it.id },
+            episodes = if (t.type == TitleType.SHOW) t.here.map { e -> RemoteEpisode(e.id, e.epLabel, t.meta?.episode(e.season, e.episode)?.name, e.size, e.watched) } else null,
+            art = t.meta?.poster ?: t.meta?.backdrop, watched = t.here.all { it.watched }, progress = t.item.progress)
     }.sortedBy { it.title.lowercase() }
 }
 

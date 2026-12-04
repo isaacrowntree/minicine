@@ -27,6 +27,15 @@ import UIKit
 //              `skip` {reason}; the sender sends each wanted `aux` (artwork) then the file's bytes from the offset,
 //              then `end`; the receiver answers `ok` once the file is in its library. A move deletes the
 //              sender's copy only after that `ok`. A dropped transfer resumes from the bytes already received.
+//   Playing    A phone can also play what's on a computer without copying it. The client asks for:
+//              `catalog`  every video as a `Record` with its `Meta`: `catalog` {items, metas, more} frames until
+//                         `more` is false.
+//              `art`      {aux: ["art/<file>"], ids: [videos whose frame is wanted]}: for each, `aux` {key, id, size}
+//                         then that many bytes (size 0: not there); then `end`.
+//              `read`     {id, offset}: `file` {id, offset, size}, then the file's bytes from the offset, then `end`.
+//                         The client closes the connection when it has enough (a seek is a new `read`).
+//              `mark`     {id, resume, watched}: where the viewer got to; answered with `ok`.
+//              A device that can't serve these just closes the connection.
 
 enum Wire {
     static let service = "_reel._tcp"
@@ -138,6 +147,9 @@ struct Msg: Codable, Sendable {
     var reason: String? = nil
     var key: String? = nil
     var size: Int64? = nil
+    var resume: Double? = nil
+    var watched: Bool? = nil
+    var more: Bool? = nil
 }
 
 struct TransferError: LocalizedError {
@@ -152,7 +164,10 @@ struct TransferError: LocalizedError {
     var titles: [Title] { get }
     /// Where received videos go (nil: no library folder yet).
     var receiveRoot: URL? { get }
-    func record(for item: Item) async -> Record
+    /// `light`: for a catalog of the whole library, so nothing slow (cutting a frame) is done per video.
+    func record(for item: Item, light: Bool) async -> Record
+    /// Another device played this video from here: take where it got to.
+    func mark(_ id: String, resume: Double?, watched: Bool?)
     func meta(for item: Item) -> Meta?
     func thumbFile(forVideoAt url: URL) -> URL
     /// A received file is in place (or was already here): take its details, resume point and artwork data.
@@ -621,6 +636,45 @@ final class Devices {
                 guard !list.isEmpty else { try await ch.send(Msg(t: "skip", reason: "gone")); return }
                 let job = begin(title: Devices.title(of: list, host: host), peer: peer.name, incoming: false, move: ask.move ?? false, channel: ch)
                 await run(job) { try await Engine.send(ch, list, move: ask.move ?? false, host: host, job: job) }
+            case "catalog":
+                var batch: [Record] = [], metas: [String: Meta] = [:], known = Set<String>(), bytes = 0
+                for it in host.items where it.url.isFileURL {
+                    let r = await host.record(for: it, light: true)
+                    batch.append(r)
+                    bytes += (try? JSONEncoder().encode(r).count) ?? 2000
+                    if known.insert(r.metaKey).inserted, let m = host.meta(for: it) {
+                        metas[r.metaKey] = m
+                        bytes += (try? JSONEncoder().encode(m).count) ?? 2000
+                    }
+                    if bytes > 250_000 {
+                        try await ch.send(Msg(t: "catalog", items: batch, metas: metas, more: true))
+                        batch = []; metas = [:]; bytes = 0
+                    }
+                }
+                try await ch.send(Msg(t: "catalog", items: batch, metas: metas, more: false))
+                _ = try? await ch.expect("bye")
+            case "art":
+                for key in ask.aux ?? [] {
+                    let file = key.hasPrefix("art/") ? Wire.safe(String(key.dropFirst(4))).map { Paths.art.appending(path: $0) } : nil
+                    try await Engine.push(ch, key: key, id: nil, file: file)
+                }
+                for id in ask.ids ?? [] {
+                    let file = host.items.first { $0.id == id }.map { host.thumbFile(forVideoAt: $0.url) }
+                    try await Engine.push(ch, key: "thumb", id: id, file: file)
+                }
+                try await ch.send(Msg(t: "end"))
+                _ = try? await ch.expect("bye")
+            case "read":
+                guard let it = host.items.first(where: { $0.id == ask.id && $0.url.isFileURL }) else {
+                    try await ch.send(Msg(t: "skip", reason: "gone")); return
+                }
+                Awake.begin()
+                defer { Awake.end() }
+                try await Engine.stream(ch, it.url, id: it.id, from: ask.offset ?? 0)
+            case "mark":
+                if let id = ask.id { host.mark(id, resume: ask.resume, watched: ask.watched) }
+                try await ch.send(Msg(t: "ok", id: ask.id))
+                _ = try? await ch.expect("bye")
             default: break
             }
         } catch {}
@@ -636,6 +690,54 @@ final class Devices {
         let m = try await ch.expect("list")
         free[peer.id] = m.free
         return m.titles ?? []
+    }
+
+    /// Connects to a paired device and asks it for one thing; the caller reads the answer and closes the channel.
+    func open(_ peer: Peer, _ ask: Msg) async throws -> Channel {
+        let ch = try await connect(peer)
+        do { try await ch.send(ask) } catch { ch.close(); throw error }
+        return ch
+    }
+
+    /// Every video on the other device, with what's known about each (to show its library here and play from it).
+    func catalog(of peer: Peer) async throws -> (items: [Record], metas: [String: Meta]) {
+        let ch = try await open(peer, Msg(t: "catalog"))
+        defer { ch.close() }
+        var items: [Record] = [], metas: [String: Meta] = [:]
+        while true {
+            let m = try await ch.expect("catalog")
+            items += m.items ?? []
+            metas.merge(m.metas ?? [:]) { a, _ in a }
+            if m.more != true { break }
+        }
+        try? await ch.send(Msg(t: "bye"))
+        return (items, metas)
+    }
+
+    /// Fetches artwork files (`keys`: "art/<file>") and videos' frames (`ids`) from the other device.
+    func art(from peer: Peer, keys: [String], ids: [String], save: @escaping @Sendable (_ key: String, _ id: String?, _ data: Data) -> Void) async throws {
+        let ch = try await open(peer, Msg(t: "art", ids: ids, aux: keys))
+        defer { ch.close() }
+        while true {
+            let head = try await ch.expect()
+            if head.t == "end" { break }
+            guard head.t == "aux", let key = head.key, let size = head.size, size >= 0, size < 64 << 20 else { throw TransferError("The other device sent something unexpected") }
+            var data = Data()
+            while data.count < size {
+                guard case .data(let d) = try await ch.receive() else { throw TransferError("The other device sent something unexpected") }
+                data.append(d)
+            }
+            if !data.isEmpty { save(key, head.id, data) }
+        }
+        try? await ch.send(Msg(t: "bye"))
+    }
+
+    /// Tells the device a video was played from where it got to.
+    func mark(_ id: String, on peer: Peer, resume: Double?, watched: Bool?) async {
+        guard let ch = try? await open(peer, Msg(t: "mark", id: id, resume: resume, watched: watched)) else { return }
+        _ = try? await ch.expect("ok")
+        try? await ch.send(Msg(t: "bye"))
+        ch.close()
     }
 
     /// Asks how much room the other device has (for the "this is 40 GB" question before sending).
@@ -735,12 +837,14 @@ final class Devices {
     }
 
     private static func listing(_ host: any TransferHost) -> [RemoteTitle] {
-        host.titles.map { t in
-            let list = t.type == .show ? t.episodes : [t.item]
+        host.titles.compactMap { t -> RemoteTitle? in
+            // Only what's really on this device (a phone also shows what it can play from a computer).
+            let list = (t.type == .show ? t.episodes : [t.item]).filter(\.url.isFileURL)
+            guard !list.isEmpty else { return nil }
             return RemoteTitle(
                 id: t.id, type: t.type.rawValue, title: t.displayTitle, year: t.displayYear, size: list.map(\.size).reduce(0, +),
                 ids: list.map(\.id),
-                episodes: t.type == .show ? t.episodes.map { e in
+                episodes: t.type == .show ? list.map { e in
                     RemoteEpisode(id: e.id, label: e.epLabel, name: t.meta?.episode(e.season, e.episode)?.name, size: e.size, watched: e.watched)
                 } : nil,
                 art: t.meta?.poster ?? t.meta?.backdrop, watched: list.allSatisfy(\.watched), progress: t.item.progress)
@@ -771,7 +875,7 @@ enum Engine {
         var records: [Record] = []
         var metas: [String: Meta] = [:]
         for it in list {
-            let r = await host.record(for: it)
+            let r = await host.record(for: it, light: false)
             records.append(r)
             if metas[r.metaKey] == nil, let m = await host.meta(for: it) { metas[r.metaKey] = m }
         }
@@ -828,6 +932,38 @@ enum Engine {
             if skipped > 0 { job.notes.append("\(skipped) didn’t fit on \(job.peer)") }
             if move, !gone.isEmpty { host.removeMoved(gone) }
         }
+    }
+
+    /// One artwork file, as an `aux` header and its bytes (size 0 when it isn't there).
+    static func push(_ ch: Channel, key: String, id: String?, file: URL?) async throws {
+        let data = file.flatMap { try? Data(contentsOf: $0) } ?? Data()
+        try await ch.send(Msg(t: "aux", id: id, key: key, size: Int64(data.count)))
+        var at = 0
+        while at < data.count {
+            let end = min(data.count, at + Wire.chunk)
+            try await ch.send(data: data.subdata(in: at..<end))
+            at = end
+        }
+    }
+
+    /// A video's bytes from an offset, for a device that's playing it from here. Ends when the other side closes.
+    static func stream(_ ch: Channel, _ url: URL, id: String, from: Int64) async throws {
+        guard let fh = try? FileHandle(forReadingFrom: url),
+              let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize.map(Int64.init) else {
+            try await ch.send(Msg(t: "skip", reason: "gone")); return
+        }
+        defer { try? fh.close() }
+        let offset = max(0, min(from, size))
+        try await ch.send(Msg(t: "file", id: id, offset: offset, size: size))
+        try fh.seek(toOffset: UInt64(offset))
+        var left = size - offset
+        while left > 0 {
+            guard let d = try fh.read(upToCount: Int(min(Int64(256 << 10), left))), !d.isEmpty else { break }
+            try await ch.send(data: d)
+            left -= Int64(d.count)
+        }
+        try await ch.send(Msg(t: "end", id: id))
+        _ = try? await ch.expect("bye")
     }
 
     static func receive(_ ch: Channel, _ ask: Msg, host: any TransferHost, job: TransferJob) async throws {
@@ -919,6 +1055,38 @@ enum Engine {
         }
         await host.scan()
         if short == records.count { throw TransferError("Not enough room on this device.") }
+    }
+}
+
+// MARK: - Staying awake
+
+/// A computer doesn't fall asleep while a phone is playing from it (what `caffeinate -i` does), and for a couple of
+/// minutes after, so the next episode or a short pause doesn't lose it. Closing the lid still sleeps it.
+@MainActor enum Awake {
+    private static var streams = 0
+    private static var token: NSObjectProtocol?
+    private static var release: Task<Void, Never>?
+
+    static var active: Bool { token != nil }
+
+    static func begin() {
+        streams += 1
+        release?.cancel()
+        #if os(macOS)
+        if token == nil { token = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "A paired device is playing a video from this Mac") }
+        #endif
+    }
+
+    static func end() {
+        streams = max(0, streams - 1)
+        guard streams == 0 else { return }
+        release?.cancel()
+        release = Task {
+            try? await Task.sleep(for: .seconds(120))
+            guard !Task.isCancelled, streams == 0, let t = token else { return }
+            ProcessInfo.processInfo.endActivity(t)
+            token = nil
+        }
     }
 }
 

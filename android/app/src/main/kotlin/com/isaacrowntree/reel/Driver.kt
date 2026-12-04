@@ -58,10 +58,11 @@ class Driver(private val app: ReelApp, private val port: Int) {
         val dev = app.devices
         fun str(k: String) = r[k]?.jsonPrimitive?.contentOrNull
         fun flag(k: String) = r[k]?.jsonPrimitive?.booleanOrNull ?: false
-        fun item(path: String? = str("path")) = lib.items.firstOrNull { it.file.path == path }
+        fun where(i: Item) = i.away?.let { "reel-remote://${it.peer}/${it.id}/${i.file.name}" } ?: i.file.path
+        fun item(path: String? = str("path")) = lib.items.firstOrNull { it.file.path == path } ?: lib.snapshot.value.remote.firstOrNull { where(it) == path }
         fun json(i: Item) = buildJsonObject {
             val (a, s) = lib.trackChoice(i).resolved(i)
-            put("path", i.file.path); put("title", i.title); put("kind", i.kind.name.lowercase()); put("resume", i.resume)
+            put("path", where(i)); put("remote", i.away != null); put("size", i.size); put("title", i.title); put("kind", i.kind.name.lowercase()); put("resume", i.resume)
             put("watched", i.watched); put("played", i.lastPlayed != null); put("audio", a?.n); put("sub", s?.n)
         }
         fun peer() = dev.state.value.peers.firstOrNull { it.id == str("peer") }
@@ -73,6 +74,8 @@ class Driver(private val app: ReelApp, private val port: Int) {
                 while (!lib.snapshot.value.loaded && System.currentTimeMillis() < end) Thread.sleep(100)
                 ok { put("items", JsonArray(lib.items.sortedBy { it.file.path }.map(::json))) }
             }
+            // What a nearby paired computer has, as this phone shows it (played from there, not copied).
+            "remote" -> { app.remote.refreshAll(); ok { put("items", JsonArray(lib.snapshot.value.remote.sortedBy { where(it) }.map(::json))) } }
             "item" -> item()?.let { i -> ok { put("item", json(i)) } } ?: no("no such item")
             "set-resume" -> {
                 val i = item() ?: return no("no such item")
@@ -82,7 +85,7 @@ class Driver(private val app: ReelApp, private val port: Int) {
             "play" -> { val i = item() ?: return no("no such item"); onMain { app.player.play(i, flag("fromStart")) }; ok() }
             "player" -> app.player.state.value.let { s ->
                 ok {
-                    put("active", s.item != null); put("path", s.item?.file?.path); put("position", s.position); put("duration", s.duration)
+                    put("active", s.item != null); put("path", s.item?.let(::where)); put("position", s.position); put("duration", s.duration)
                     put("paused", s.paused); put("aid", s.aid); put("sid", s.sid)
                 }
             }
@@ -98,6 +101,11 @@ class Driver(private val app: ReelApp, private val port: Int) {
                     app.nav.detail = t?.id
                 }
                 ok()
+            }
+            // Where every thread of Reel's own is (for finding what a stuck test is waiting on).
+            "threads" -> ok {
+                put("threads", JsonArray(Thread.getAllStackTraces().filter { (t, st) -> st.any { it.className.startsWith("reel.") || it.className.startsWith("com.isaacrowntree") } }
+                    .map { (t, st) -> JsonPrimitive(t.name + " [" + t.state + "]: " + st.take(14).joinToString(" < ") { it.className.substringAfterLast('.') + "." + it.methodName + ":" + it.lineNumber }) }))
             }
             "toasts" -> ok { put("toasts", JsonArray(synchronized(toasts) { toasts.map(::JsonPrimitive) })) }
             "devices" -> dev.state.value.let { s ->

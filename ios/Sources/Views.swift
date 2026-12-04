@@ -67,9 +67,10 @@ struct FileImage: View {
 }
 
 extension Library {
-    private func existing(_ url: URL?) -> URL? { url.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil } }
+    private func existing(_ url: URL?) -> URL? { _ = artVersion; return url.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil } }
     /// The wide picture for a title: its backdrop, else a frame from the video (sent along by the Mac).
     func wideArt(_ item: Item, _ meta: Meta?) -> URL? { existing(meta?.backdropURL) ?? existing(thumbFile(forVideoAt: item.url)) }
+    func logo(_ meta: Meta?) -> URL? { existing(meta?.logoURL) }
     func poster(_ meta: Meta?) -> URL? { existing(meta?.poster.map { Paths.art.appending(path: $0) }) }
     func episodeArt(_ item: Item, _ meta: Meta?) -> URL? {
         existing(meta?.episode(item.season, item.episode)?.still.flatMap(URL.init(string:)).map(Stills.file(for:)))
@@ -85,6 +86,7 @@ final class Nav {
     static let shared = Nav()
     var tab = 0
     var path: [Route] = []
+    var nudge: CGFloat?        // screenshots only: see ShelfNudge
 }
 
 /// A title's page, and the card it grew out of (so it can shrink back into the same one).
@@ -129,8 +131,8 @@ struct HomeView: View {
             }
             .confirmationDialog("Delete “\(deleting?.displayTitle ?? "")” from this \(UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone")?",
                                 isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { t in
-                Button("Delete", role: .destructive) { lib.delete(t.type == .show ? t.episodes : [t.item]) }
-            } message: { t in Text("\(Bytes.text((t.type == .show ? t.episodes : [t.item]).map(\.size).reduce(0, +))). There’s no Trash on a phone: it’s gone for good.") }
+                Button("Delete", role: .destructive) { lib.delete(t.files) }
+            } message: { t in Text("\(Bytes.text(t.files.filter { $0.away == nil }.map(\.size).reduce(0, +))). There’s no Trash on a phone: it’s gone for good.") }
         }
     }
 
@@ -174,7 +176,7 @@ struct HomeView: View {
             .padding(.top, featured.isEmpty ? 60 : 0)
         }
         .ignoresSafeArea(edges: featured.isEmpty ? [] : .top)
-        .refreshable { await lib.scan() }
+        .refreshable { await lib.scan(); await Remote.shared.refreshAll() }
     }
 
     private func shelf<C: View>(_ name: String, _ index: Int, @ViewBuilder _ content: () -> C) -> some View {
@@ -184,7 +186,7 @@ struct HomeView: View {
                 LazyHStack(alignment: .top, spacing: 12) { content() }.padding(.horizontal, 16).scrollTargetLayout()
             }
             .scrollIndicators(.hidden)
-            .scrollTargetBehavior(.viewAligned)
+            .modifier(ShelfNudge(x: Nav.shared.nudge))
         }
         .reveal("shelf-" + name, index)
     }
@@ -201,11 +203,14 @@ struct HomeView: View {
 
     @ViewBuilder private func menu(_ t: Title) -> some View {
         Button(t.playLabel, systemImage: "play.fill") { lib.play(t.item) }
-        let list = t.type == .show ? t.episodes : [t.item]
+        let list = t.files, here = list.filter { $0.away == nil }
         let all = list.allSatisfy(\.watched)
         Button(all ? "Mark as Unwatched" : "Mark as Watched", systemImage: all ? "circle" : "checkmark.circle") { lib.setWatched(list, !all) }
-        SendButtons(items: list, title: t.displayTitle)
-        Button("Delete…", systemImage: "trash", role: .destructive) { deleting = t }
+        if here.count < list.count { Button("Keep on This \(Keep.device)…", systemImage: "arrow.down.circle") { Remote.shared.keep(list, title: t.displayTitle) } }
+        if !here.isEmpty {
+            SendButtons(items: here, title: t.displayTitle)
+            Button("Delete…", systemImage: "trash", role: .destructive) { deleting = t }
+        }
     }
 
     private var empty: some View {
@@ -267,7 +272,7 @@ struct Hero: View {
             LinearGradient(stops: [.init(color: .black.opacity(0.35), location: 0), .init(color: .clear, location: 0.22), .init(color: .clear, location: 0.45),
                                    .init(color: Color.bg.opacity(0.85), location: 0.82), .init(color: Color.bg, location: 1)], startPoint: .top, endPoint: .bottom)
             VStack(spacing: 12) {
-                if let logo = t.meta?.logoURL, FileManager.default.fileExists(atPath: logo.path) {
+                if let logo = lib.logo(t.meta) {
                     FileImage(url: logo, maxPixel: 800, fit: true, centred: true).frame(width: 250, height: 92).shadow(color: .black.opacity(0.6), radius: 12, y: 4)
                 } else {
                     Text(t.displayTitle).font(.system(size: 32, weight: .bold)).multilineTextAlignment(.center).shadow(color: .black.opacity(0.7), radius: 10)
@@ -282,7 +287,7 @@ struct Hero: View {
                     }
                     NavigationLink(value: r) {
                         Label("Details", systemImage: "info.circle").font(.headline).padding(.horizontal, 18).frame(height: 46)
-                            .background(.ultraThinMaterial, in: Capsule()).foregroundStyle(.white)
+                            .glass(in: Capsule()).foregroundStyle(.white)
                     }
                 }
                 .buttonStyle(PressStyle())
@@ -381,7 +386,8 @@ struct PosterCard: View {
             FileImage(url: lib.poster(title.meta) ?? lib.wideArt(title.item, title.meta), maxPixel: 500, label: title.displayTitle)
                 .aspectRatio(2 / 3, contentMode: .fit)
                 .overlay(alignment: .bottom) { if title.item.inProgress { Progress(value: title.item.progress) } }
-                .overlay(alignment: .topTrailing) { if (title.type == .show ? title.episodes : [title.item]).allSatisfy(\.watched) { WatchedMark() } }
+                .overlay(alignment: .topTrailing) { if title.files.allSatisfy(\.watched) { WatchedMark() } }
+                .overlay(alignment: .topLeading) { if title.away { AwayMark() } }
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.white.opacity(0.08)))
                 .shadow(color: .black.opacity(0.45), radius: 8, y: 5)
@@ -389,6 +395,7 @@ struct PosterCard: View {
             Text(title.type == .show ? "\(title.episodes.count) episode\(title.episodes.count == 1 ? "" : "s")" : title.displayYear.map(String.init) ?? " ")
                 .font(.caption2).foregroundStyle(Color.dim)
         }
+        .shelfEdge()
     }
 }
 
@@ -402,6 +409,7 @@ struct WideCard: View {
                 .aspectRatio(16 / 9, contentMode: .fit)
                 .overlay { if title.item.inProgress { Image(systemName: "play.circle.fill").font(.system(size: 38)).foregroundStyle(.white, .black.opacity(0.45)) } }
                 .overlay(alignment: .bottom) { if title.item.inProgress { Progress(value: title.item.progress) } }
+                .overlay(alignment: .topLeading) { if title.item.away != nil { AwayMark() } }
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.white.opacity(0.08)))
                 .shadow(color: .black.opacity(0.45), radius: 8, y: 5)
@@ -409,6 +417,7 @@ struct WideCard: View {
             Text(title.type == .show ? title.item.epLabel + (title.item.inProgress ? " · \(formatDuration(max(60, title.item.probe.duration - title.item.resume))) left" : "") : formatDuration(max(60, title.item.probe.duration - title.item.resume)) + (title.item.inProgress ? " left" : ""))
                 .font(.caption2).foregroundStyle(Color.dim)
         }
+        .shelfEdge()
         .frame(width: flexible ? nil : 230)
     }
 }
@@ -424,6 +433,19 @@ struct Progress: View {
         }
         .frame(height: 3)
     }
+}
+
+/// On a card: this one is on your computer, and plays from there.
+struct AwayMark: View {
+    var body: some View {
+        Image(systemName: "laptopcomputer").font(.system(size: 10, weight: .semibold)).foregroundStyle(.white)
+            .padding(5).background(.black.opacity(0.55), in: Circle()).padding(5)
+            .accessibilityLabel("On your computer")
+    }
+}
+
+enum Keep {
+    @MainActor static var device: String { UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone" }
 }
 
 struct WatchedMark: View {
@@ -470,5 +492,15 @@ struct TrackMenu: View {
                 .background(Color.white.opacity(0.1), in: Capsule())
         }
         .foregroundStyle(.white)
+    }
+}
+
+
+/// A shelf settles on a card's edge. For screenshots (the test driver's `show` with `nudge`) it is instead held
+/// part-way through a scroll.
+struct ShelfNudge: ViewModifier {
+    let x: CGFloat?
+    func body(content: Content) -> some View {
+        if let x { content.scrollPosition(.constant(ScrollPosition(x: x))) } else { content.scrollTargetBehavior(.viewAligned) }
     }
 }

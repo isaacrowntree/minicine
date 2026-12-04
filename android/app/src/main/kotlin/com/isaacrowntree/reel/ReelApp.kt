@@ -15,6 +15,7 @@ import reel.Devices
 import reel.Discovery
 import reel.Endpoint
 import reel.Library
+import reel.Remote
 import reel.Wire
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -25,11 +26,14 @@ class Nav {
     var tab by androidx.compose.runtime.mutableIntStateOf(0)
     var detail by androidx.compose.runtime.mutableStateOf<String?>(null)
     var searching by androidx.compose.runtime.mutableStateOf(false)
+    /** Which card opened the title's page (a title sits on several shelves): its picture is the one that grows into the page. */
+    var origin by androidx.compose.runtime.mutableStateOf("")
 }
 
 class ReelApp : Application() {
     lateinit var library: Library
     lateinit var devices: Devices
+    lateinit var remote: Remote
     lateinit var player: Player
     var driver: Driver? = null
     val nav = Nav()
@@ -50,7 +54,8 @@ class ReelApp : Application() {
         // Under test the suite announces the phone itself (the emulator's own announcement leads nowhere).
         val discovery = if (port != null) object : Discovery { override fun start(id: String, port: Int, found: (Map<String, Endpoint>) -> Unit) {}; override fun stop() {} } else NsdDiscovery(this)
         devices = Devices(data, library, discovery, name)
-        player = Player(this, library)
+        remote = Remote(library, devices, data)
+        player = Player(this, library, remote)
         if (port != null) driver = Driver(this, port).also { it.start() }
         io.execute { devices.apply(); library.scan() }
     }

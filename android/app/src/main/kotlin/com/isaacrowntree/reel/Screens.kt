@@ -29,11 +29,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,8 +76,10 @@ private fun left(i: Item) = formatDuration(maxOf(60.0, i.probe.duration - i.resu
 
 // MARK: - Library
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(app: ReelApp, snap: Snapshot, dev: DevicesState, open: (Title) -> Unit, showDevices: () -> Unit) {
+    app.library.artVersion.collectAsState().value     // pictures that arrive later are drawn
     val lib = app.library
     if (!snap.loaded) { HomeSkeleton(); return }
     if (snap.titles.isEmpty()) { EmptyLibrary(dev, showDevices); return }
@@ -85,15 +93,24 @@ fun HomeScreen(app: ReelApp, snap: Snapshot, dev: DevicesState, open: (Title) ->
         .filter { it.value.size >= need }.entries.sortedWith(compareByDescending<Map.Entry<String, List<Title>>> { it.value.size }.thenBy { it.key }).take(4)
     val shelves = listOf("Shows" to snap.titles.filter { it.type == TitleType.SHOW }, "Films" to snap.titles.filter { it.type == TitleType.MOVIE }) +
         genres.map { it.key to it.value } + listOf("Other videos" to snap.titles.filter { it.type == TitleType.VIDEO })
-    Box {
+    // Pull down to read the folder (and your computer's library) again.
+    var refreshing by remember { mutableStateOf(false) }
+    val pull = rememberPullToRefreshState()
+    PullToRefreshBox(refreshing, {
+        refreshing = true
+        app.io.execute { runCatching { lib.scan(); app.remote.refreshAll() }; refreshing = false }
+    }, state = pull, indicator = {
+        PullToRefreshDefaults.Indicator(pull, refreshing, Modifier.align(Alignment.TopCenter).statusBarsPadding(), containerColor = Panel, color = Accent)
+    }) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(26.dp)) {
-            if (featured.isNotEmpty()) item(key = "hero") { Hero(app, featured, open) } else item { Spacer(Modifier.statusBarsPadding().height(40.dp)) }
-            if (going.isNotEmpty()) item(key = "going") { Shelf("Continue Watching", 0) { items(going, key = { it.id }) { t -> WideCard(app, t, Modifier.width(240.dp).pressable { open(t) }) } } }
+            if (featured.isNotEmpty()) item(key = "hero") { Hero(app, featured) { app.nav.origin = "hero"; open(it) } } else item { Spacer(Modifier.statusBarsPadding().height(40.dp)) }
+            if (going.isNotEmpty()) item(key = "going") { Shelf("Continue Watching", 0) { items(going, key = { it.id }) { t -> WideCard(app, t, Modifier.width(240.dp).pressable { app.nav.origin = "going"; open(t) }, "going") } } }
             shelves.filter { it.second.isNotEmpty() }.forEachIndexed { i, (name, list) ->
                 item(key = name) {
                     Shelf(name, i + 1) {
                         items(list.sortedByDescending { it.added }, key = { it.id }) { t ->
-                            if (t.type == TitleType.VIDEO) WideCard(app, t, Modifier.width(240.dp).pressable { open(t) }) else PosterCard(app, t, Modifier.width(118.dp).pressable { open(t) })
+                            val go = { app.nav.origin = name; open(t) }
+                            if (t.type == TitleType.VIDEO) WideCard(app, t, Modifier.width(240.dp).pressable(onClick = go), name) else PosterCard(app, t, Modifier.width(118.dp).pressable(onClick = go), name)
                         }
                     }
                 }
@@ -118,6 +135,7 @@ private fun Shelf(name: String, index: Int, content: androidx.compose.foundation
 /** The banner: a few titles to swipe through, each with its backdrop, logo and a Play button. */
 @Composable
 private fun Hero(app: ReelApp, titles: List<Title>, open: (Title) -> Unit) {
+    app.library.artVersion.collectAsState().value     // pictures that arrive later are drawn
     val lib = app.library
     val pager = rememberPagerState { titles.size }
     val haptic = LocalHapticFeedback.current
@@ -126,7 +144,7 @@ private fun Hero(app: ReelApp, titles: List<Title>, open: (Title) -> Unit) {
             val t = titles[page]
             val it = t.item
             Box(Modifier.fillMaxSize().clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { open(t) }) {
-                FileImage(lib.wideArt(it, t.meta), Modifier.fillMaxSize(), 1600)
+                FileImage(lib.wideArt(it, t.meta), Modifier.fillMaxSize().flight("art:${t.id}:hero"), 1600)
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.4f), 0.22f to Color.Transparent, 0.45f to Color.Transparent, 0.82f to Bg.copy(alpha = 0.85f), 1f to Bg)))
                 Column(Modifier.align(Alignment.BottomCenter).padding(horizontal = 24.dp).padding(bottom = 30.dp).reveal("hero-${t.id}"), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     val logo = lib.logo(t.meta)
@@ -207,7 +225,7 @@ fun SearchScreen(app: ReelApp, snap: Snapshot, open: (Title) -> Unit, back: () -
         }
         if (shown.isEmpty()) Text("Nothing called “$q” here.", color = Dim, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 80.dp))
         LazyVerticalGrid(GridCells.Adaptive(104.dp), contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            items(shown, key = { it.id }) { t -> PosterCard(app, t, Modifier.animateItem().pressable { open(t) }) }
+            items(shown, key = { it.id }) { t -> PosterCard(app, t, Modifier.animateItem().pressable { app.nav.origin = "search"; open(t) }, "search") }
         }
     }
 }
@@ -216,11 +234,13 @@ private val CardShape = RoundedCornerShape(10.dp)
 private fun Modifier.card() = shadow(8.dp, CardShape).clip(CardShape).border(1.dp, Color.White.copy(alpha = 0.08f), CardShape)
 
 @Composable
-fun PosterCard(app: ReelApp, t: Title, modifier: Modifier) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).card()) {
+fun PosterCard(app: ReelApp, t: Title, modifier: Modifier, from: String = "") {
+    app.library.artVersion.collectAsState().value     // pictures that arrive later are drawn
+    Column(modifier.shelfEdge(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).flight("art:${t.id}:$from", CardShape).card()) {
             FileImage(app.library.poster(t.meta) ?: app.library.wideArt(t.item, t.meta), Modifier.fillMaxSize(), 500, t.displayTitle)
             if (t.files.all { it.watched }) Icon(Icons.Default.CheckCircle, "Watched", Modifier.align(Alignment.TopEnd).padding(5.dp).size(18.dp), tint = Color.White)
+            if (t.away) AwayMark(Modifier.align(Alignment.TopStart))
             if (t.item.inProgress) ProgressLine(t.item.progress, Modifier.align(Alignment.BottomStart))
         }
         Text(t.displayTitle, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -229,10 +249,12 @@ fun PosterCard(app: ReelApp, t: Title, modifier: Modifier) {
 }
 
 @Composable
-fun WideCard(app: ReelApp, t: Title, modifier: Modifier) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).card()) {
+fun WideCard(app: ReelApp, t: Title, modifier: Modifier, from: String = "") {
+    app.library.artVersion.collectAsState().value     // pictures that arrive later are drawn
+    Column(modifier.shelfEdge(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).flight("art:${t.id}:$from", CardShape).card()) {
             FileImage(app.library.wideArt(t.item, t.meta), Modifier.fillMaxSize(), 800, t.displayTitle)
+            if (t.item.away != null) AwayMark(Modifier.align(Alignment.TopStart))
             if (t.item.inProgress) {
                 Icon(Icons.Default.PlayArrow, null, Modifier.align(Alignment.Center).size(40.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)).padding(6.dp), tint = Color.White)
                 ProgressLine(t.item.progress, Modifier.align(Alignment.BottomStart))
@@ -244,10 +266,23 @@ fun WideCard(app: ReelApp, t: Title, modifier: Modifier) {
     }
 }
 
+/** On a card: this one is on your computer, and plays from there. */
+@Composable
+fun AwayMark(modifier: Modifier) {
+    // A small laptop: a screen and the base under it.
+    androidx.compose.foundation.Canvas(modifier.padding(5.dp).size(20.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)).padding(4.5.dp).semantics { contentDescription = "On your computer" }) {
+        val w = size.width; val h = size.height
+        drawRoundRect(Color.White, androidx.compose.ui.geometry.Offset(w * 0.14f, h * 0.16f), androidx.compose.ui.geometry.Size(w * 0.72f, h * 0.5f),
+            androidx.compose.ui.geometry.CornerRadius(w * 0.06f), style = androidx.compose.ui.graphics.drawscope.Stroke(w * 0.11f))
+        drawRoundRect(Color.White, androidx.compose.ui.geometry.Offset(0f, h * 0.76f), androidx.compose.ui.geometry.Size(w, h * 0.11f), androidx.compose.ui.geometry.CornerRadius(w * 0.05f))
+    }
+}
+
 // MARK: - A title's page
 
 @Composable
 fun DetailScreen(app: ReelApp, t: Title, dev: DevicesState, back: () -> Unit) {
+    app.library.artVersion.collectAsState().value     // pictures that arrive later are drawn
     val lib = app.library
     val it = t.item
     val art = lib.wideArt(it, t.meta)
@@ -263,7 +298,7 @@ fun DetailScreen(app: ReelApp, t: Title, dev: DevicesState, back: () -> Unit) {
         Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
             Box(Modifier.fillMaxWidth().height(300.dp)) {
                 // The picture drifts a little slower than the page, and fades out at its foot.
-                FileImage(art, Modifier.fillMaxSize().graphicsLayer { translationY = scroll.value * 0.35f; compositingStrategy = CompositingStrategy.Offscreen }
+                FileImage(art, Modifier.fillMaxSize().flight("art:${t.id}:${app.nav.origin}").graphicsLayer { translationY = scroll.value * 0.35f; compositingStrategy = CompositingStrategy.Offscreen }
                     .drawWithContent { drawContent(); drawRect(Brush.verticalGradient(0.55f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn) }, 1600, if (art == null) t.displayTitle else "", glow = true)
                 val logo = lib.logo(t.meta)
                 if (logo != null) FileImage(logo, Modifier.align(Alignment.BottomStart).padding(horizontal = 16.dp).size(230.dp, 84.dp), 800, logo = true, align = Alignment.BottomStart)
@@ -290,17 +325,18 @@ fun DetailScreen(app: ReelApp, t: Title, dev: DevicesState, back: () -> Unit) {
                         val all = t.files.all { f -> f.watched }
                         if (it.inProgress) Action("Start Over", Icons.Default.Refresh) { app.player.play(it, fromStart = true) }
                         Action(if (all) "Watched" else "Mark Watched", if (all) Icons.Default.CheckCircle else Icons.Default.Check, if (all) Accent else Color.White) { lib.setWatched(t.files, !all) }
-                        if (dev.peers.isNotEmpty()) {
+                        if (t.here.size < t.files.size) Action("Keep", Icons.Default.KeyboardArrowDown) { app.remote.keep(t.files, t.displayTitle) }
+                        if (dev.peers.isNotEmpty() && t.here.isNotEmpty()) {
                             var menu by remember { mutableStateOf(false) }
                             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                                ActionBody("Send", Icons.AutoMirrored.Filled.Send, Color.White, Modifier) { if (dev.peers.size == 1 && dev.peers[0].id in dev.nearby) app.devices.askSending(t.files, t.displayTitle, dev.peers[0]) else menu = true }
+                                ActionBody("Send", Icons.AutoMirrored.Filled.Send, Color.White, Modifier) { if (dev.peers.size == 1 && dev.peers[0].id in dev.nearby) app.devices.askSending(t.here, t.displayTitle, dev.peers[0]) else menu = true }
                                 DropdownMenu(menu, { menu = false }, containerColor = Panel) {
                                     for (p in dev.peers) DropdownMenuItem({ Text(if (p.id in dev.nearby) "Send to ${p.name}…" else "${p.name} (not nearby)") },
-                                        { menu = false; app.devices.askSending(t.files, t.displayTitle, p) }, enabled = p.id in dev.nearby)
+                                        { menu = false; app.devices.askSending(t.here, t.displayTitle, p) }, enabled = p.id in dev.nearby)
                                 }
                             }
                         }
-                        Action("Delete", Icons.Default.Delete) { deleting = t.files }
+                        if (t.here.isNotEmpty()) Action("Delete", Icons.Default.Delete) { deleting = t.here }
                     }
                 }
                 Column(Modifier.reveal("d-about-${t.id}", 2).animateContentSize(spring(dampingRatio = 0.9f)), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -335,9 +371,9 @@ fun DetailScreen(app: ReelApp, t: Title, dev: DevicesState, back: () -> Unit) {
     }
     deleting?.let { list ->
         AlertDialog(onDismissRequest = { deleting = null }, containerColor = Panel,
-            title = { Text(if (list.size == t.files.size) "Delete “${t.displayTitle}”?" else "Delete ${list[0].epLabel}?") },
+            title = { Text(if (list.size == t.here.size) "Delete “${t.displayTitle}”?" else "Delete ${list[0].epLabel}?") },
             text = { Text("${bytesText(list.sumOf { f -> f.size })}. There’s no Trash on a phone: it’s gone for good.") },
-            confirmButton = { TextButton({ deleting = null; if (list.size == t.files.size) back(); app.io.execute { lib.delete(list) } }) { Text("Delete", color = Danger) } },
+            confirmButton = { TextButton({ deleting = null; if (list.size == t.here.size && t.here.size == t.files.size) back(); app.io.execute { lib.delete(list) } }) { Text("Delete", color = Danger) } },
             dismissButton = { TextButton({ deleting = null }) { Text("Cancel", color = Dim) } })
     }
 }
@@ -359,6 +395,7 @@ private fun Credit(role: String, names: String) = Row { Text("$role  ", color = 
 
 @Composable
 fun EpisodeRow(app: ReelApp, t: Title, e: Item, dev: DevicesState, delete: () -> Unit) {
+    app.library.artVersion.collectAsState().value     // pictures that arrive later are drawn
     var menu by remember { mutableStateOf(false) }
     val m = t.meta?.episode(e.season, e.episode)
     Row(Modifier.fillMaxWidth().pressable(0.98f) { app.player.play(e) }, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -366,6 +403,7 @@ fun EpisodeRow(app: ReelApp, t: Title, e: Item, dev: DevicesState, delete: () ->
             FileImage(app.library.episodeArt(e, t.meta) ?: app.library.wideArt(e, t.meta), Modifier.fillMaxSize(), 500)
             if (e.id == t.item.id) Icon(Icons.Default.PlayArrow, null, Modifier.align(Alignment.Center).size(30.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f)).padding(5.dp), tint = Color.White)
             if (e.watched) Icon(Icons.Default.CheckCircle, "Watched", Modifier.align(Alignment.TopEnd).padding(4.dp).size(16.dp), tint = Color.White)
+            if (e.away != null && t.here.isNotEmpty()) AwayMark(Modifier.align(Alignment.TopStart))
             if (e.inProgress) ProgressLine(e.progress, Modifier.align(Alignment.BottomStart))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -378,9 +416,12 @@ fun EpisodeRow(app: ReelApp, t: Title, e: Item, dev: DevicesState, delete: () ->
             DropdownMenu(menu, { menu = false }, containerColor = Panel) {
                 DropdownMenuItem({ Text("Play from the Start") }, { menu = false; app.player.play(e, fromStart = true) })
                 DropdownMenuItem({ Text(if (e.watched) "Mark as Unwatched" else "Mark as Watched") }, { menu = false; app.library.setWatched(listOf(e), !e.watched) })
-                for (p in dev.peers) DropdownMenuItem({ Text(if (p.id in dev.nearby) "Send to ${p.name}…" else "Send to ${p.name} (not nearby)") },
-                    { menu = false; app.devices.askSending(listOf(e), "${t.displayTitle} ${e.epLabel}", p) }, enabled = p.id in dev.nearby)
-                DropdownMenuItem({ Text("Delete…", color = Danger) }, { menu = false; delete() })
+                if (e.away != null) DropdownMenuItem({ Text("Keep on This Phone…") }, { menu = false; app.remote.keep(listOf(e), "${t.displayTitle} ${e.epLabel}") })
+                else {
+                    for (p in dev.peers) DropdownMenuItem({ Text(if (p.id in dev.nearby) "Send to ${p.name}…" else "Send to ${p.name} (not nearby)") },
+                        { menu = false; app.devices.askSending(listOf(e), "${t.displayTitle} ${e.epLabel}", p) }, enabled = p.id in dev.nearby)
+                    DropdownMenuItem({ Text("Delete…", color = Danger) }, { menu = false; delete() })
+                }
             }
         }
     }

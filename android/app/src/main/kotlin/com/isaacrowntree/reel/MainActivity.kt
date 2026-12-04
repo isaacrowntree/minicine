@@ -1,5 +1,10 @@
 package com.isaacrowntree.reel
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.updateTransition
+import kotlinx.coroutines.launch
+import androidx.activity.compose.PredictiveBackHandler
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -135,6 +140,7 @@ fun ProgressLine(value: Double, modifier: Modifier = Modifier) {
 
 // MARK: - Root
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun Root(app: ReelApp, openAtStart: String?) {
     val lib = app.library
@@ -168,8 +174,24 @@ fun Root(app: ReelApp, openAtStart: String?) {
 
     val title = detail?.let { id -> snap.titles.firstOrNull { it.id == id } }
     LaunchedEffect(title == null, snap.loaded) { if (snap.loaded && title == null) detail = null }   // moved away or deleted
-    BackHandler(enabled = title != null || remote != null || pairing || nav.searching) {
-        if (pairing) pairing = false else if (title != null) detail = null else if (nav.searching) nav.searching = false else remote = null
+    fun screenOf(pairing: Boolean, title: String?, searching: Boolean, remote: Boolean) =
+        when { pairing -> "pair"; title != null -> "title:$title"; searching -> "search"; remote -> "remote"; tab == 0 -> "home"; else -> "devices" }
+    val screen = screenOf(pairing, title?.id, nav.searching, remote != null)
+    // A back swipe previews itself: the screen shrinks a little under the finger, with rounded corners, then either
+    // goes back (a title's page flying into the card it came from) or settles where it was.
+    val change = updateTransition(screen, label = "screen")
+    val swipe = remember { Animatable(0f) }
+    var swipeEdge by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+    PredictiveBackHandler(enabled = title != null || remote != null || pairing || nav.searching) { events ->
+        try {
+            events.collect { swipeEdge = it.swipeEdge; swipe.snapTo(it.progress) }
+            if (pairing) pairing = false else if (title != null) detail = null else if (nav.searching) nav.searching = false else remote = null
+            scope.launch { swipe.animateTo(0f, spring(dampingRatio = 0.9f, stiffness = 300f)) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            scope.launch { swipe.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 400f)) }
+            throw e
+        }
     }
     Scaffold(
         containerColor = Bg,
@@ -180,31 +202,40 @@ fun Root(app: ReelApp, openAtStart: String?) {
                     dev.jobs.forEach { TransferBar(it) { app.devices.dismiss(it) } }
                     Spacer(Modifier.height(if (toast != null || dev.jobs.isNotEmpty()) 8.dp else 0.dp))
                 }
-                if (title == null && remote == null && !pairing && !nav.searching) NavigationBar(containerColor = Panel) {
+                AnimatedVisibility(title == null && remote == null && !pairing && !nav.searching, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) { NavigationBar(containerColor = Panel) {
                     NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Default.Home, null) }, label = { Text("Library") })
                     NavigationBarItem(tab == 1, { tab = 1 }, {
                         BadgedBox({ dev.jobs.count { it.state == JobState.RUNNING }.let { n -> if (n > 0) Badge { Text("$n") } } }) { Icon(Icons.Default.Share, null) }
                     }, label = { Text("Devices") })
-                }
+                } }
             }
         },
     ) { pad ->
-        Box(Modifier.padding(bottom = pad.calculateBottomPadding())) {
-            // Screens swap with a short zoom and fade: forward grows in, back settles out.
-            val screen = when { pairing -> "pair"; title != null -> "title:" + title.id; nav.searching -> "search"; remote != null -> "remote"; tab == 0 -> "home"; else -> "devices" }
-            AnimatedContent(screen, label = "screen", transitionSpec = {
+        Box(Modifier.padding(bottom = pad.calculateBottomPadding()).graphicsLayer {
+            val p = androidx.compose.animation.core.FastOutSlowInEasing.transform(swipe.value)
+            scaleX = 1 - 0.1f * p; scaleY = scaleX
+            translationX = (if (swipeEdge == androidx.activity.BackEventCompat.EDGE_LEFT) 1 else -1) * 8.dp.toPx() * p
+            shape = RoundedCornerShape((28 * p).dp); clip = p > 0f
+        }) {
+            // A title's page grows out of the card that opened it (its picture travels; the rest fades). Other screens
+            // swap with a short zoom and fade: forward grows in, back settles out.
+            SharedTransitionLayout {
+            change.AnimatedContent(transitionSpec = {
+                val page = targetState.startsWith("title:") || initialState.startsWith("title:")
                 val deeper = targetState.startsWith("title:") || (targetState != "home" && targetState != "devices" && !initialState.startsWith("title:"))
-                (fadeIn(tween(260)) + scaleIn(spring(dampingRatio = 0.9f, stiffness = 300f), initialScale = if (deeper) 0.94f else 1.04f))
+                if (page) fadeIn(tween(260)).togetherWith(fadeOut(tween(260)))
+                else (fadeIn(tween(260)) + scaleIn(spring(dampingRatio = 0.9f, stiffness = 300f), initialScale = if (deeper) 0.94f else 1.04f))
                     .togetherWith(fadeOut(tween(160)) + scaleOut(tween(200), targetScale = if (deeper) 1.04f else 0.96f))
             }) { which ->
-                when {
+                CompositionLocalProvider(LocalShared provides this@SharedTransitionLayout, LocalScreen provides this) { when {
                     which == "pair" -> PairingScreen(app, dev) { pairing = false }
                     which.startsWith("title:") -> snap.titles.firstOrNull { "title:" + it.id == which }?.let { DetailScreen(app, it, dev) { detail = null } }
                     which == "search" -> SearchScreen(app, snap, { detail = it.id }) { nav.searching = false }
                     which == "remote" -> remote?.let { p -> RemoteLibraryScreen(app, p, dev) { remote = null } }
                     which == "home" -> HomeScreen(app, snap, dev, { detail = it.id }) { tab = 1 }
                     else -> DevicesScreen(app, snap, dev, { remote = it }) { pairing = true }
-                }
+                } }
+            }
             }
         }
     }
@@ -299,6 +330,16 @@ fun DevicesScreen(app: ReelApp, snap: Snapshot, dev: DevicesState, open: (Peer) 
         OutlinedButton(pair) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text("Pair a Device") }
         if (dev.peers.isNotEmpty()) Text("Keep Reel open on both while something transfers. If it’s interrupted, start it again and it carries on from where it stopped. " +
             "With no Wi-Fi network around, turn on this phone’s hotspot and join it from the computer.", color = Dim, fontSize = 13.sp)
+        if (dev.peers.any { it.platform == "mac" }) {
+            val on by app.remote.enabled.collectAsState()
+            val showing by app.remote.showing.collectAsState()
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Panel).padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Show my Mac’s library", Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                Switch(on, { app.remote.setEnabled(it) })
+            }
+            Text(if (showing.isEmpty()) "When your Mac is on the same network with Reel open, everything on it appears in your library here and plays over Wi-Fi, without copying. Keep anything for later with Keep."
+                else "Showing ${showing.joinToString(" and ") { it.name }}. It plays over Wi-Fi without copying, and your Mac stays awake while you watch.", color = Dim, fontSize = 13.sp)
+        }
         Spacer(Modifier.height(8.dp))
         Text("This phone", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
         Text("${snap.items.size} videos · ${bytesText(snap.items.sumOf { it.size })}\n${bytesText(app.library.root.usableSpace)} free", color = Dim)
