@@ -866,6 +866,20 @@ struct DetailView: View {
         }
     }
 
+    private func trailer(_ id: String) -> some View {
+        TrailerPlayer(videoID: id, muted: autoMuted, controls: false, cover: false) { state in
+            if state == "playing" {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(1.4))
+                    withAnimation(.easeInOut(duration: 1.4)) { autoShown = true }
+                }
+            }
+            if state == "ended" || state.hasPrefix("error") {
+                withAnimation(.easeInOut(duration: 0.8)) { autoShown = false }
+            }
+        }
+    }
+
     // Artwork, logo, and the two things you came here to do.
     private func hero(_ it: Item, height: CGFloat) -> some View {
         ZStack(alignment: .bottomLeading) {
@@ -873,23 +887,17 @@ struct DetailView: View {
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("root")) } action: { onHeroFrame($0) }
             if let id = autoTrailer, !trailerOn {
                 // Fitted whole on a black stage, never cropped: trailers come in every shape (many are a wide film
-                // letterboxed inside 16:9), and their black bars disappear into the stage. Its top fades into the panel.
+                // letterboxed inside 16:9), and their black bars disappear into the stage. It's centred in the part of
+                // the header you can see (the bottom fifth sits under the buttons), and its top fades into the panel.
                 ZStack {
-                    Color.black
-                    TrailerPlayer(videoID: id, muted: autoMuted, controls: false, cover: false) { state in
-                        if state == "playing" {
-                            Task { @MainActor in
-                                try? await Task.sleep(for: .seconds(1.4))
-                                withAnimation(.easeInOut(duration: 1.4)) { autoShown = true }
-                            }
-                        }
-                        if state == "ended" || state.hasPrefix("error") {
-                            withAnimation(.easeInOut(duration: 0.8)) { autoShown = false }
-                        }
+                    panelColor
+                    ZStack {
+                        Color.black
+                        trailer(id).padding(.bottom, height * 0.2)
                     }
+                    .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.12)], startPoint: .top, endPoint: .bottom))
                 }
                 .frame(height: height).frame(maxWidth: .infinity).clipped()
-                .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.16)], startPoint: .top, endPoint: .bottom))
                 .opacity(autoShown ? 1 : 0)
                 .allowsHitTesting(false)
             }
