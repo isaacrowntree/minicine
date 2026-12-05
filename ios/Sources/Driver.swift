@@ -2,9 +2,9 @@
 import Foundation
 import Network
 
-/// The integration-test driver (debug builds, launched with REEL_DRIVER=<port>): the same one-JSON-line-per-request
-/// protocol as `Reel --driver` on the Mac (tests/integration/PROTOCOL.md), over a local TCP port, which the Simulator
-/// shares with the Mac. So tests/integration/run.py is written once for every Reel.
+/// The integration-test driver (debug builds, launched with MINICINE_DRIVER=<port>): the same one-JSON-line-per-request
+/// protocol as `Minicine --driver` on the Mac (tests/integration/PROTOCOL.md), over a local TCP port, which the Simulator
+/// shares with the Mac. So tests/integration/run.py is written once for every Minicine.
 @MainActor enum Driver {
     private static var listener: NWListener?
 

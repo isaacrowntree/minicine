@@ -1,6 +1,6 @@
-"""A fake DLNA TV (UPnP MediaRenderer) for testing Reel's Play on TV without a real television.
+"""A fake DLNA TV (UPnP MediaRenderer) for testing Minicine's Play on TV without a real television.
 
-Behaves like the LG webOS TV Reel was tested against: answers SSDP (direct or multicast), serves a device description
+Behaves like the LG webOS TV Minicine was tested against: answers SSDP (direct or multicast), serves a device description
 and the AVTransport / RenderingControl / ConnectionManager services, and on Play fetches the media (and subtitles) the
 way a TV does, reports TRANSITIONING, then PLAYING with a position that advances in real time, honours Pause / Seek /
 Stop, and stops by itself at the end. Every command and fetch is logged as one JSON line (stdout and GET /_log).
@@ -14,7 +14,7 @@ Tests steer it over HTTP (POST JSON to /_config):
 
 Pure standard library, so it runs as-is on macOS, Windows and Linux (`python3 fake_tv.py`), or in Docker (run.sh).
 Env: HOST_IP (address to advertise; default 127.0.0.1), HTTP_PORT (8200), SSDP_PORT (1900; 0 = no SSDP listener,
-for when something else owns 1900: Reel can still be pointed at the description URL).
+for when something else owns 1900: Minicine can still be pointed at the description URL).
 """
 import html, json, os, re, socket, threading, time, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -23,7 +23,7 @@ HOST = os.environ.get("HOST_IP", "127.0.0.1")
 PORT = int(os.environ.get("HTTP_PORT", "8200"))
 SSDP_PORT = int(os.environ.get("SSDP_PORT", "1900"))
 DESC = f"http://{HOST}:{PORT}/description.xml"
-UDN = "uuid:7e1b0c5e-reel-fake-tv-000000000001"
+UDN = "uuid:7e1b0c5e-minicine-fake-tv-000000000001"
 lock = threading.RLock()
 events = []
 config = {}
@@ -119,7 +119,7 @@ def service(kind):
 
 DEVICE = f"""<?xml version="1.0"?><root xmlns="urn:schemas-upnp-org:device-1-0"><specVersion><major>1</major><minor>0</minor></specVersion>
 <device><deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType><friendlyName>Fake TV</friendlyName>
-<manufacturer>Reel tests</manufacturer><modelName>FakeTV</modelName><UDN>{UDN}</UDN>
+<manufacturer>Minicine tests</manufacturer><modelName>FakeTV</modelName><UDN>{UDN}</UDN>
 <serviceList>{service("AVTransport")}{service("RenderingControl")}{service("ConnectionManager")}</serviceList></device></root>"""
 SCPD = """<?xml version="1.0"?><scpd xmlns="urn:schemas-upnp-org:service-1-0"><specVersion><major>1</major><minor>0</minor></specVersion><actionList/><serviceStateTable/></scpd>"""
 

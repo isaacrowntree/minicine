@@ -12,7 +12,7 @@ struct DevicesView: View {
             List {
                 Section {
                     if devices.peers.isEmpty {
-                        Text("Pair this phone with Reel on your computer to copy or move films and shows between them. It’s direct, over Wi-Fi, and works with no internet: on a plane, the two just need Wi-Fi switched on.")
+                        Text("Pair this phone with Minicine on your computer to copy or move films and shows between them. It’s direct, over Wi-Fi, and works with no internet: on a plane, the two just need Wi-Fi switched on.")
                             .font(.callout).foregroundStyle(Color.dim)
                     }
                     ForEach(devices.peers) { p in
@@ -27,14 +27,14 @@ struct DevicesView: View {
                     }
                     Button("Pair a Device", systemImage: "plus") { pairing = true }
                 } header: { Text("Paired devices") } footer: {
-                    if !devices.peers.isEmpty { Text("Keep Reel open on both while something transfers. If it’s interrupted, start it again and it carries on from where it stopped.") }
+                    if !devices.peers.isEmpty { Text("Keep Minicine open on both while something transfers. If it’s interrupted, start it again and it carries on from where it stopped.") }
                 }
                 if devices.peers.contains(where: { $0.platform == "mac" }) {
                     Section {
                         Toggle("Show My Mac’s Library", isOn: Binding(get: { Remote.shared.enabled }, set: { Remote.shared.enabled = $0 }))
                     } footer: {
                         Text(Remote.shared.showing.isEmpty
-                             ? "When your Mac is nearby with Reel open, everything on it appears in your library here and plays over Wi-Fi, without copying. Keep anything for later with Keep."
+                             ? "When your Mac is nearby with Minicine open, everything on it appears in your library here and plays over Wi-Fi, without copying. Keep anything for later with Keep."
                              : "Showing \(Remote.shared.showing.map(\.name).joined(separator: " and ")). It plays over Wi-Fi without copying, and your Mac stays awake while you watch.")
                     }
                 }
@@ -66,13 +66,13 @@ struct PairingView: View {
                 VStack(spacing: 18) {
                     if showing, let code = devices.pairingCode {
                         Text("On the other device, choose Pair and scan or type this code.").multilineTextAlignment(.center).foregroundStyle(Color.dim)
-                        if let cg = QR.image("reel-pair:" + code) {
+                        if let cg = QR.image("minicine-pair:" + code) {
                             Image(decorative: cg, scale: 1).interpolation(.none).resizable().frame(width: 220, height: 220)
                                 .padding(10).background(Color.white, in: RoundedRectangle(cornerRadius: 12))
                         }
                         Text(Wire.pretty(code)).font(.system(.title3, design: .monospaced).weight(.semibold)).textSelection(.enabled)
                     } else {
-                        Text("On your Mac, open Reel → Settings → Your devices → Pair a Device. Then scan the code it shows.")
+                        Text("On your Mac, open Minicine → Settings → Your devices → Pair a Device. Then scan the code it shows.")
                             .multilineTextAlignment(.center).foregroundStyle(Color.dim)
                         if canScan && !joining {
                             CodeScanner { text in if Wire.normalize(text) != nil { typed = text; join() } }

@@ -18,7 +18,7 @@ final class ImageStore {
             guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
                   let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
                       kCGImageSourceThumbnailMaxPixelSize: maxPixel, kCGImageSourceCreateThumbnailWithTransform: true] as CFDictionary) else { return nil }
-            // A logo drawn in black (made for a white page) would vanish on Reel's dark one: it's shown in white instead.
+            // A logo drawn in black (made for a white page) would vanish on Minicine's dark one: it's shown in white instead.
             if logo && ImageStore.isDark(cg) { return UIImage(cgImage: cg).withRenderingMode(.alwaysTemplate) }
             return UIImage(cgImage: cg)
         }.value
@@ -120,7 +120,7 @@ struct HomeView: View {
             }
             .overlay(alignment: .topLeading) {
                 // The wordmark sits on the banner itself (a toolbar item would put it in a glass bubble).
-                Text("REEL").font(.system(size: 19, weight: .black)).kerning(3.5).foregroundStyle(Color.accent).shadow(color: .black.opacity(0.6), radius: 6)
+                Text("MINICINE").font(.system(size: 19, weight: .black)).kerning(3.5).foregroundStyle(Color.accent).shadow(color: .black.opacity(0.6), radius: 6)
                     .padding(.leading, 20).offset(y: -34).allowsHitTesting(false).opacity(nav.path.isEmpty ? 1 : 0)
             }
             .navigationDestination(for: Route.self) { r in
@@ -218,11 +218,11 @@ struct HomeView: View {
             Image(systemName: "film.stack").font(.system(size: 46)).foregroundStyle(Color.accent)
             Text("Nothing to watch yet").font(.title2.weight(.semibold))
             Text(Devices.shared.peers.isEmpty
-                 ? "Pair this phone with Reel on your computer, then send films and shows across. They play here with no internet."
-                 : "On your computer, right-click a film or show in Reel and choose Send. Or open Devices here and bring one over.")
+                 ? "Pair this phone with Minicine on your computer, then send films and shows across. They play here with no internet."
+                 : "On your computer, right-click a film or show in Minicine and choose Send. Or open Devices here and bring one over.")
                 .multilineTextAlignment(.center).foregroundStyle(Color.dim)
             Button(Devices.shared.peers.isEmpty ? "Pair with a Computer" : "Open Devices", action: showDevices).buttonStyle(.borderedProminent).foregroundStyle(.black)
-            Text("You can also copy videos into Reel’s folder with the Files app.").font(.footnote).foregroundStyle(Color.dim).multilineTextAlignment(.center)
+            Text("You can also copy videos into Minicine’s folder with the Files app.").font(.footnote).foregroundStyle(Color.dim).multilineTextAlignment(.center)
         }
         .padding(.horizontal, 32).padding(.top, 90)
         .reveal("empty")
@@ -454,7 +454,7 @@ struct WatchedMark: View {
     }
 }
 
-/// What will play: the audio and subtitles Reel picked (or you did), changeable here or in the player.
+/// What will play: the audio and subtitles Minicine picked (or you did), changeable here or in the player.
 struct TrackSummary: View {
     let item: Item
     @Environment(Library.self) private var lib

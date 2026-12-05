@@ -2,9 +2,9 @@
 import PackageDescription
 
 let package = Package(
-    name: "Reel",
+    name: "Minicine",
     platforms: [.macOS(.v15)],
     targets: [
-        .executableTarget(name: "Reel", path: "Sources/Reel", swiftSettings: [.swiftLanguageMode(.v5)])
+        .executableTarget(name: "Minicine", path: "Sources/Minicine", swiftSettings: [.swiftLanguageMode(.v5)])
     ]
 )

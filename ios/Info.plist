@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleName</key><string>Reel</string>
-  <key>CFBundleDisplayName</key><string>Reel</string>
+  <key>CFBundleName</key><string>Minicine</string>
+  <key>CFBundleDisplayName</key><string>Minicine</string>
   <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
   <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
   <key>CFBundlePackageType</key><string>APPL</string>
@@ -19,8 +19,8 @@
   <key>UIFileSharingEnabled</key><true/>
   <key>LSSupportsOpeningDocumentsInPlace</key><true/>
   <key>ITSAppUsesNonExemptEncryption</key><false/>
-  <key>NSLocalNetworkUsageDescription</key><string>Reel finds your own paired devices nearby, to copy or move videos between them.</string>
-  <key>NSBonjourServices</key><array><string>_reel._tcp</string></array>
-  <key>NSCameraUsageDescription</key><string>Reel scans the pairing code shown by Reel on your computer.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>Minicine finds your own paired devices nearby, to copy or move videos between them.</string>
+  <key>NSBonjourServices</key><array><string>_minicine._tcp</string></array>
+  <key>NSCameraUsageDescription</key><string>Minicine scans the pairing code shown by Minicine on your computer.</string>
   <key>NSHumanReadableCopyright</key><string>© 2026 Isaac Rowntree · Zack Design. MIT licensed.</string>
 </dict></plist>

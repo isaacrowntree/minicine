@@ -1,7 +1,7 @@
 import Foundation
 import Network
 
-// Playing what's on your computer without copying it. When a paired Mac is nearby with Reel open, its videos join
+// Playing what's on your computer without copying it. When a paired Mac is nearby with Minicine open, its videos join
 // this library (Transfer.swift's `catalog`), and one plays by reading the original file from the Mac as it goes
 // (`read`). mpv is given a web address on this phone; `StreamProxy` answers it from the encrypted connection, so
 // seeking works and nothing travels in the clear. Where you get to goes back to the Mac (`mark`).
@@ -23,7 +23,7 @@ extension Title {
 @MainActor @Observable
 final class Remote {
     static let shared = Remote()
-    nonisolated static let scheme = "reel-remote"
+    nonisolated static let scheme = "minicine-remote"
 
     private struct Catalog: Codable { var items: [Record]; var metas: [String: Meta] }
 
@@ -168,7 +168,7 @@ final class Remote {
 /// A web server only this phone can reach, standing between mpv and the encrypted connection to the computer.
 final class StreamProxy: @unchecked Sendable {
     static let shared = StreamProxy()
-    private let queue = DispatchQueue(label: "reel.stream", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "minicine.stream", qos: .userInitiated)
     private var listener: NWListener?
     private var port: UInt16 = 0
     /// Part of every address, so another app on the phone can't ask for your videos.

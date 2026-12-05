@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds a demo library for screenshots: placeholder video files named after public-domain and
 # freely licensed films (artwork comes from Cinemeta), plus some watch progress.
-# Usage: docs/demo/make-demo-library.sh <out-dir>   then run Reel with REEL_DIRS=<out-dir>/library REEL_DATA=<out-dir>/data
+# Usage: docs/demo/make-demo-library.sh <out-dir>   then run Minicine with MINICINE_DIRS=<out-dir>/library MINICINE_DATA=<out-dir>/data
 set -euo pipefail
 OUT=${1:?out dir}; LIB=$OUT/library; mkdir -p "$LIB" "$OUT/data/watch_later"
 SRT=$(mktemp); trap 'rm -f "$SRT"' EXIT; printf '1\n00:00:00,000 --> 00:00:05,000\n.\n' > "$SRT"
@@ -42,4 +42,4 @@ json.dump(state, open(os.path.join(data, "state.json"), "w"))
 for p, t in [(eps[2], 700), (path("Charade (1963) 1080p.mkv"), 3400)]:
     open(os.path.join(data, "watch_later", hashlib.md5(p.encode()).hexdigest().upper()), "w").write(f"start={t}.000000\n")
 PY
-echo "REEL_DIRS=$LIB REEL_DATA=$OUT/data REEL_WATCH_LATER=$OUT/data/watch_later"
+echo "MINICINE_DIRS=$LIB MINICINE_DATA=$OUT/data MINICINE_WATCH_LATER=$OUT/data/watch_later"

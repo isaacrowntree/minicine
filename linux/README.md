@@ -1,10 +1,10 @@
-# Reel for Linux
+# Minicine for Linux
 
-GTK 4 + libadwaita app (C#, [Gir.Core](https://gircore.github.io/) 0.7) on top of `core/Reel.Core`, which does all the
+GTK 4 + libadwaita app (C#, [Gir.Core](https://gircore.github.io/) 0.7) on top of `core/Minicine.Core`, which does all the
 scanning, parsing, artwork, track choice and mpv control. Same look as the macOS app, GNOME conventions: header bar
 with tabs, search (`/`, Ctrl+F), a main menu (Rescan Ctrl+R, Preferences Ctrl+comma, Keyboard Shortcuts, About), detail
 pages pushed on an `AdwNavigationView`, `AdwAlertDialog` for Move to Trash, `AdwPreferencesDialog`, toasts. Playback is
-**mpv** over its JSON IPC socket (one reused player window; Now Playing bar in Reel).
+**mpv** over its JSON IPC socket (one reused player window; Now Playing bar in Minicine).
 
 ## Features
 
@@ -22,8 +22,8 @@ pages pushed on an `AdwNavigationView`, `AdwAlertDialog` for Move to Trash, `Adw
   `yt-dlp`), and episodes with stills, air dates, ★ ratings and a Play on TV button each.
 - **Loading**: the home screen's shape in pulsing placeholders until the first scan finishes.
 - **Empty screens** (no folders, no videos, no results) with a popular film's backdrop behind the first two.
-- **reel:// links** (`reel://play?title=…`, `open`, `search?q=…`, `continue`, `pause`, `next`, `stop`), handled by
-  the running Reel; and the **`reel` command** (`reel play "pioneer one"`), allowed in Preferences → Control from
+- **minicine:// links** (`minicine://play?title=…`, `open`, `search?q=…`, `continue`, `pause`, `next`, `stop`), handled by
+  the running Minicine; and the **`minicine` command** (`minicine play "pioneer one"`), allowed in Preferences → Control from
   other apps (off by default; this computer only). The app binary is the command; Preferences can link it into
   `~/.local/bin`.
 - Play on TV, Now Playing bar, keyboard navigation, remembered audio/subtitle choices.
@@ -37,7 +37,7 @@ pages pushed on an `AdwNavigationView`, `AdwAlertDialog` for Move to Trash, `Adw
 - optional, for Play on TV: [go2tv](#play-on-tv) and `script` (util-linux, present everywhere)
 - optional, for trailers: WebKitGTK 6 (`libwebkitgtk-6.0-4`; it brings `bubblewrap`, the sandbox WebKit needs) and
   GStreamer's codecs for YouTube (`gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav`). Without
-  WebKitGTK Reel runs the same, just without trailers (Trailer links open in the browser instead).
+  WebKitGTK Minicine runs the same, just without trailers (Trailer links open in the browser instead).
 - optional, for recaps and trailers on a show's page: `yt-dlp` (`sudo apt install yt-dlp`)
 
 | Distro | Install |
@@ -51,8 +51,8 @@ The published build is self-contained (.NET runtime included). Without `--self-c
 ## Play on TV
 
 Right-click a card or an episode (or the "…" button on a title's page) → **Play on TV** lists the TVs (DLNA / UPnP
-media renderers) on your network. Pick one and the video plays there, with the subtitles Reel would choose (when the subtitles go to the TV, you pick a non-default audio track with the TV remote; the bar says which).
-A bar at the bottom shows what the TV is doing, with back 10 s, pause, forward 30 s and Stop. Reel resumes where you
+media renderers) on your network. Pick one and the video plays there, with the subtitles Minicine would choose (when the subtitles go to the TV, you pick a non-default audio track with the TV remote; the bar says which).
+A bar at the bottom shows what the TV is doing, with back 10 s, pause, forward 30 s and Stop. Minicine resumes where you
 left off, marks the video watched near the end, and holds a sleep inhibitor (`systemd-inhibit`) while the TV plays
 from this computer. The first time, the TV may ask whether to allow this computer: choose Allow.
 
@@ -63,9 +63,9 @@ https://github.com/alexballas/go2tv/releases/latest, extract it, and install the
 install -Dm755 path/to/extracted/go2tv ~/.local/bin/go2tv
 ```
 
-Reel finds it in `~/.local/bin` or `/opt/go2tv` straight away, or anywhere on `PATH` after a restart. If a TV isn't
+Minicine finds it in `~/.local/bin` or `/opt/go2tv` straight away, or anywhere on `PATH` after a restart. If a TV isn't
 found (some VPNs, such as Cloudflare WARP, block discovery), add its IP address in Preferences → TVs. go2tv's output for
-the last cast is in `~/.local/share/reel/cast/go2tv.log`.
+the last cast is in `~/.local/share/minicine/cast/go2tv.log`.
 
 ## Build
 
@@ -74,14 +74,14 @@ the last cast is in `~/.local/share/reel/cast/go2tv.log`.
 From the repo root:
 
 ```sh
-docker build -t reel-build docker/
-docker run --rm -v "$PWD:/src" -v reel-nuget:/root/.nuget reel-build \
-  dotnet publish linux/Reel.Linux -c Release -r linux-x64 --self-contained
-docker run --rm -v "$PWD:/src" -v reel-nuget:/root/.nuget reel-build \
-  dotnet publish linux/Reel.Linux -c Release -r linux-arm64 --self-contained
+docker build -t minicine-build docker/
+docker run --rm -v "$PWD:/src" -v minicine-nuget:/root/.nuget minicine-build \
+  dotnet publish linux/Minicine.Linux -c Release -r linux-x64 --self-contained
+docker run --rm -v "$PWD:/src" -v minicine-nuget:/root/.nuget minicine-build \
+  dotnet publish linux/Minicine.Linux -c Release -r linux-arm64 --self-contained
 ```
 
-Output: `linux/Reel.Linux/bin/Release/net10.0/<rid>/publish/` (run `reel` in it). An arm64 Docker host
+Output: `linux/Minicine.Linux/bin/Release/net10.0/<rid>/publish/` (run `minicine` in it). An arm64 Docker host
 cross-publishes linux-x64 fine (managed code; the apphost comes from the runtime pack), no emulation needed.
 
 ### Without Docker
@@ -89,39 +89,39 @@ cross-publishes linux-x64 fine (managed code; the apphost comes from the runtime
 Install the .NET 10 SDK, then from the repo root:
 
 ```sh
-dotnet publish linux/Reel.Linux -c Release -r linux-x64 --self-contained   # or linux-arm64
+dotnet publish linux/Minicine.Linux -c Release -r linux-x64 --self-contained   # or linux-arm64
 ```
 
 Install for your user:
 
 ```sh
-mkdir -p ~/.local/lib/reel ~/.local/bin ~/.local/share/applications
-cp -r linux/Reel.Linux/bin/Release/net10.0/linux-x64/publish/* ~/.local/lib/reel/
-ln -sf ~/.local/lib/reel/reel ~/.local/bin/reel
-cp linux/com.isaacrowntree.Reel.desktop ~/.local/share/applications/
+mkdir -p ~/.local/lib/minicine ~/.local/bin ~/.local/share/applications
+cp -r linux/Minicine.Linux/bin/Release/net10.0/linux-x64/publish/* ~/.local/lib/minicine/
+ln -sf ~/.local/lib/minicine/minicine ~/.local/bin/minicine
+cp linux/com.isaacrowntree.Minicine.desktop ~/.local/share/applications/
 ```
 
-`com.isaacrowntree.Reel.desktop` registers `reel://` links (`MimeType=x-scheme-handler/reel`); run
+`com.isaacrowntree.Minicine.desktop` registers `minicine://` links (`MimeType=x-scheme-handler/minicine`); run
 `update-desktop-database ~/.local/share/applications` after copying it. A second launch with a link hands it to the
-running Reel (GApplication `open`).
+running Minicine (GApplication `open`).
 
-For development: `dotnet run --project linux/Reel.Linux`.
+For development: `dotnet run --project linux/Minicine.Linux`.
 
 ## Where data lives
 
-`$XDG_DATA_HOME/reel` (default `~/.local/share/reel`; `REEL_DATA` overrides it):
+`$XDG_DATA_HOME/minicine` (default `~/.local/share/minicine`; `MINICINE_DATA` overrides it):
 
 - `settings.json`: library folders (default: your XDG Downloads folder), autoplay, player path, TV addresses
 - `state.json`: played / watched, remembered audio/subtitle rules (per track pattern and per show)
 - `library-cache.json`: ffprobe results and Cinemeta metadata; `art/` (backdrops, logos, episode stills), `thumbs/` (frames)
 - `watch_later/`: mpv resume points
-- `reel-mpv.sock`: mpv's IPC socket (in `$XDG_RUNTIME_DIR` when set)
+- `minicine-mpv.sock`: mpv's IPC socket (in `$XDG_RUNTIME_DIR` when set)
 
-`REEL_DIRS=/a:/b reel` scans only those folders for that run; they are not saved to `settings.json`.
+`MINICINE_DIRS=/a:/b minicine` scans only those folders for that run; they are not saved to `settings.json`.
 
 ## Code
 
-`Reel.Linux/`: `Program.cs` (app, CSS, app actions and accelerators), `MainWindow.cs` (header, tabs, browse pages,
+`Minicine.Linux/`: `Program.cs` (app, CSS, app actions and accelerators), `MainWindow.cs` (header, tabs, browse pages,
 arrow-key navigation across rows, search, window actions, Move to Trash), `Card.cs`, `Hero.cs`, `DetailPage.cs`
 (tracks, facts, recaps, episodes, trailer over the artwork), `PersonCard.cs` (cast/crew hover cards), `Trailer.cs`
 (WebKitGTK web view for YouTube; optional at run time), `Placeholders.cs` (loading skeleton, backdrop behind empty

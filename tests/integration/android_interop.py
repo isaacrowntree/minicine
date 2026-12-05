@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks that the Android app's protocol code (android/core, plain Kotlin) and the Mac app understand each other.
 
-Starts a Mac Reel under its test driver and the Kotlin harness (android/core …/Harness.kt) as the "phone", on this
+Starts a Mac Minicine under its test driver and the Kotlin harness (android/core …/Harness.kt) as the "phone", on this
 computer: they pair with a code, then videos go both ways, started from each side, as copies and as moves.
 Needs a Mac, Java 17 and the Android project's Gradle wrapper.  python3 tests/integration/android_interop.py
 """
@@ -14,9 +14,9 @@ def main():
     fixtures = os.path.join(ROOT, "tests", ".fixtures")
     subprocess.run(["bash", os.path.join(ROOT, "tests", "make-fixtures.sh"), fixtures], check=True, stdout=subprocess.DEVNULL)
     subprocess.run(["./gradlew", "-q", ":core:classes"], cwd=os.path.join(ROOT, "android"), check=True)
-    data, phone = tempfile.mkdtemp(prefix="reel-mac-"), tempfile.mkdtemp(prefix="reel-phone-")
-    env = {**os.environ, "REEL_DATA": data, "REEL_DIRS": fixtures, "REEL_WATCH_LATER": os.path.join(data, "wl"), "REEL_CONTROL": os.path.join(data, "c.sock")}
-    mac = run.Reel(run.default_reel(), env)
+    data, phone = tempfile.mkdtemp(prefix="minicine-mac-"), tempfile.mkdtemp(prefix="minicine-phone-")
+    env = {**os.environ, "MINICINE_DATA": data, "MINICINE_DIRS": fixtures, "MINICINE_WATCH_LATER": os.path.join(data, "wl"), "MINICINE_CONTROL": os.path.join(data, "c.sock")}
+    mac = run.Minicine(run.default_minicine(), env)
     h = None
     failed = 0
     def check(name, ok, detail=""):
@@ -67,7 +67,7 @@ def main():
         back = until(lambda: os.path.exists(items[anime]["path"]), 20, "the episode never came back to the Mac")
         check("the phone moves it back to the Mac", r.startswith("FINISHED") and back and anime not in ask("items"), r)
 
-        part = os.path.join(phone, "videos", f".Korean Film (2024) 2160p.mp4.{os.path.getsize(items['Korean Film (2024) 2160p.mp4']['path'])}-{int(os.path.getmtime(items['Korean Film (2024) 2160p.mp4']['path']))}.reelpart")
+        part = os.path.join(phone, "videos", f".Korean Film (2024) 2160p.mp4.{os.path.getsize(items['Korean Film (2024) 2160p.mp4']['path'])}-{int(os.path.getmtime(items['Korean Film (2024) 2160p.mp4']['path']))}.minicinepart")
         src = open(items["Korean Film (2024) 2160p.mp4"]["path"], "rb").read()
         open(part, "wb").write(src[:len(src) // 3])
         assert mac("send", paths=[items["Korean Film (2024) 2160p.mp4"]["path"]], peer=me, move=False)["ok"]
@@ -81,7 +81,7 @@ def main():
         if h:
             try: h.stdin.close(); h.wait(10)
             except Exception: h.kill()
-        subprocess.run(["pkill", "-f", "dns-sd -R .* _reel._tcp"], capture_output=True)
+        subprocess.run(["pkill", "-f", "dns-sd -R .* _minicine._tcp"], capture_output=True)
         shutil.rmtree(data, ignore_errors=True); shutil.rmtree(phone, ignore_errors=True)
     print(f"\n{'all passed' if not failed else str(failed) + ' failed'}")
     sys.exit(1 if failed else 0)

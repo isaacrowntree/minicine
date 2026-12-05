@@ -1,21 +1,21 @@
-# Generates Reel.xcodeproj: `xcodegen generate` (build.sh does this). The Xcode build is what extracts the
+# Generates Minicine.xcodeproj: `xcodegen generate` (build.sh does this). The Xcode build is what extracts the
 # App Intents metadata Siri and Shortcuts need; Package.swift stays for quick `swift build` checks and tests.
-name: Reel
+name: Minicine
 options:
   bundleIdPrefix: com.isaacrowntree
   deploymentTarget: { macOS: "15.0" }
 targets:
-  Reel:
+  Minicine:
     type: application
     platform: macOS
     sources:
-      - path: Sources/Reel
-      - path: Reel.icns
+      - path: Sources/Minicine
+      - path: Minicine.icns
         buildPhase: resources
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.isaacrowntree.reel
-        PRODUCT_NAME: Reel
+        PRODUCT_BUNDLE_IDENTIFIER: com.isaacrowntree.minicine
+        PRODUCT_NAME: Minicine
         INFOPLIST_FILE: Info.plist
         GENERATE_INFOPLIST_FILE: NO
         SWIFT_VERSION: "5.0"

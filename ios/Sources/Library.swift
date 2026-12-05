@@ -2,19 +2,19 @@ import Foundation
 import Observation
 import UIKit
 
-/// On the phone the library is the app's own Documents folder: what other Reels send, plus anything dropped in
+/// On the phone the library is the app's own Documents folder: what other Minicines send, plus anything dropped in
 /// with the Files app or a cable. Paths are kept relative to it (the folder's full path changes between installs).
 enum Paths {
-    /// Under test (debug builds, REEL_DRIVER set) everything lives in a scratch folder the suite fills, so the real
+    /// Under test (debug builds, MINICINE_DRIVER set) everything lives in a scratch folder the suite fills, so the real
     /// library on that device is never touched.
     static let scratch: URL? = {
         #if DEBUG
-        if ProcessInfo.processInfo.environment["REEL_DRIVER"] != nil { return FileManager.default.temporaryDirectory.appending(path: "reel-driver") }
+        if ProcessInfo.processInfo.environment["MINICINE_DRIVER"] != nil { return FileManager.default.temporaryDirectory.appending(path: "minicine-driver") }
         #endif
         return nil
     }()
     static let documents = scratch?.appending(path: "videos") ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-    static let data = scratch?.appending(path: "data") ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "Reel")
+    static let data = scratch?.appending(path: "data") ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "Minicine")
     static let thumbs = data.appending(path: "thumbs")
     static let art = data.appending(path: "art")
     static let cache = data.appending(path: "library-cache.json")
@@ -87,7 +87,7 @@ final class Library: TransferHost {
         if scanning { rescanPending = true; return }
         scanning = true
         let files = await Task.detached(priority: .utility) { Library.walk([Paths.documents]) }.value
-        // Anything that didn't arrive from another Reel (which sends the details along) is read with mpv.
+        // Anything that didn't arrive from another Minicine (which sends the details along) is read with mpv.
         for f in files where cache.probes[Library.key(f)] == nil {
             if let p = await MPVProbe.probe(f.url) { cache.probes[Library.key(f)] = p }
         }
@@ -202,7 +202,7 @@ final class Library: TransferHost {
             let parent = it.url.deletingLastPathComponent()
             if parent.resolvingSymlinksInPath() == Paths.documents.resolvingSymlinksInPath() { continue }
             let rest = (try? fm.contentsOfDirectory(at: parent, includingPropertiesForKeys: nil)) ?? []
-            if !rest.contains(where: { Library.videoExt.contains($0.pathExtension.lowercased()) || $0.pathExtension == "reelpart" }) { try? fm.removeItem(at: parent) }
+            if !rest.contains(where: { Library.videoExt.contains($0.pathExtension.lowercased()) || $0.pathExtension == "minicinepart" }) { try? fm.removeItem(at: parent) }
         }
         saveState()
         Task { await scan() }

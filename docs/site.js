@@ -25,11 +25,11 @@
   const os = phoneOS ? phoneOS : /Windows/i.test(ua) ? "windows" : /Mac OS X|Macintosh/i.test(ua) ? "mac" : /Linux|X11/i.test(ua) && !/Android/i.test(ua) ? "linux" : null;
   const btn = document.getElementById("primary-dl");
   const note = document.getElementById("dl-note");
-  const base = "https://github.com/isaacrowntree/reel/releases/latest/download/";
+  const base = "https://github.com/isaacrowntree/minicine/releases/latest/download/";
   const arm = /arm|aarch64/i.test(ua);
-  if (os === "windows") { btn.textContent = "Download for Windows"; btn.href = base + (arm ? "Reel-windows-arm64.zip" : "Reel-windows-x64.zip"); note.textContent = "Free. Needs mpv.net (or mpv) and FFmpeg: see Get Reel below."; }
-  else if (os === "linux") { btn.textContent = "Download for Linux"; btn.href = base + (arm ? "Reel-linux-arm64.tar.gz" : "Reel-linux-x64.tar.gz"); note.textContent = "Free. Needs mpv, FFmpeg and GTK 4: see Get Reel below."; }
-  else if (phoneOS) { btn.textContent = phoneOS === "ios" ? "Get it for iPhone" : "Get it for Android"; btn.href = "#download"; note.textContent = "Free. Builds from source in one command: see Get Reel below."; }
+  if (os === "windows") { btn.textContent = "Download for Windows"; btn.href = base + (arm ? "Minicine-windows-arm64.zip" : "Minicine-windows-x64.zip"); note.textContent = "Free. Needs mpv.net (or mpv) and FFmpeg: see Get Minicine below."; }
+  else if (os === "linux") { btn.textContent = "Download for Linux"; btn.href = base + (arm ? "Minicine-linux-arm64.tar.gz" : "Minicine-linux-x64.tar.gz"); note.textContent = "Free. Needs mpv, FFmpeg and GTK 4: see Get Minicine below."; }
+  else if (phoneOS) { btn.textContent = phoneOS === "ios" ? "Get it for iPhone" : "Get it for Android"; btn.href = "#download"; note.textContent = "Free. Builds from source in one command: see Get Minicine below."; }
   else if (os === "mac") { btn.textContent = "Get it for Mac"; btn.href = "#download"; note.textContent = "Builds from source in one command (about a minute). Plays in IINA."; }
   document.querySelector(`.platform[data-os="${os}"]`)?.classList.add("current");
 

@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="Minicine.Core/Minicine.Core.csproj" />
+  <Project Path="Minicine.Cli/Minicine.Cli.csproj" />
+  <Project Path="Minicine.Tests/Minicine.Tests.csproj" />
+</Solution>

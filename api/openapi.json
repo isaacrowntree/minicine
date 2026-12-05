@@ -1,9 +1,9 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Reel control API",
+    "title": "Minicine control API",
     "version": "0.1.0",
-    "description": "Control Reel from scripts, launchers, voice tools or an AI assistant with the `reel` command: `reel play pioneer one`, `reel pause`, `reel status`. Off by default: turn it on in Reel's Settings. The command talks to the running app over a private channel that only your user account can open (a Unix socket on macOS and Linux, a named pipe on Windows); nothing on the network can reach it. Each message is one line of JSON: {\"method\", \"path\", \"body\"} in, {\"status\", \"body\"} out, using the paths and schemas below. api/openapi.json is the contract: tools/gen-api.py generates the macOS (Swift) and Windows/Linux (C#) models, router and command-line parsing from it."
+    "description": "Control Minicine from scripts, launchers, voice tools or an AI assistant with the `minicine` command: `minicine play pioneer one`, `minicine pause`, `minicine status`. Off by default: turn it on in Minicine's Settings. The command talks to the running app over a private channel that only your user account can open (a Unix socket on macOS and Linux, a named pipe on Windows); nothing on the network can reach it. Each message is one line of JSON: {\"method\", \"path\", \"body\"} in, {\"status\", \"body\"} out, using the paths and schemas below. api/openapi.json is the contract: tools/gen-api.py generates the macOS (Swift) and Windows/Linux (C#) models, router and command-line parsing from it."
   },
   "paths": {
     "/api/status": {
@@ -24,7 +24,7 @@
         },
         "x-cli": {
           "command": "status",
-          "example": "reel status"
+          "example": "minicine status"
         }
       }
     },
@@ -46,7 +46,7 @@
         },
         "x-cli": {
           "command": "library",
-          "example": "reel library"
+          "example": "minicine library"
         }
       }
     },
@@ -68,7 +68,7 @@
         },
         "x-cli": {
           "command": "tvs",
-          "example": "reel tvs"
+          "example": "minicine tvs"
         }
       }
     },
@@ -93,7 +93,7 @@
         },
         "x-cli": {
           "command": "play",
-          "example": "reel play pioneer one --season 1 --episode 3",
+          "example": "minicine play pioneer one --season 1 --episode 3",
           "positional": "title"
         }
       }
@@ -109,7 +109,7 @@
         },
         "x-cli": {
           "command": "continue",
-          "example": "reel continue"
+          "example": "minicine continue"
         }
       }
     },
@@ -124,7 +124,7 @@
         },
         "x-cli": {
           "command": "pause",
-          "example": "reel pause"
+          "example": "minicine pause"
         }
       }
     },
@@ -139,7 +139,7 @@
         },
         "x-cli": {
           "command": "next",
-          "example": "reel next"
+          "example": "minicine next"
         }
       }
     },
@@ -154,14 +154,14 @@
         },
         "x-cli": {
           "command": "stop",
-          "example": "reel stop"
+          "example": "minicine stop"
         }
       }
     },
     "/api/open": {
       "post": {
         "operationId": "open",
-        "summary": "Show a title's page in Reel",
+        "summary": "Show a title's page in Minicine",
         "requestBody": {
           "required": true,
           "content": {
@@ -179,7 +179,7 @@
         },
         "x-cli": {
           "command": "open",
-          "example": "reel open metropolis",
+          "example": "minicine open metropolis",
           "positional": "title"
         }
       }
@@ -187,7 +187,7 @@
     "/api/search": {
       "post": {
         "operationId": "search",
-        "summary": "Search in Reel's window",
+        "summary": "Search in Minicine's window",
         "requestBody": {
           "required": true,
           "content": {
@@ -205,7 +205,7 @@
         },
         "x-cli": {
           "command": "search",
-          "example": "reel search buster keaton",
+          "example": "minicine search buster keaton",
           "positional": "query"
         }
       }
@@ -231,7 +231,7 @@
         },
         "x-cli": {
           "command": "cast",
-          "example": "reel cast metropolis --tv \"Living room\"",
+          "example": "minicine cast metropolis --tv \"Living room\"",
           "positional": "title"
         }
       }
@@ -240,7 +240,7 @@
   "components": {
     "responses": {
       "Result": {
-        "description": "Whether it worked, and what Reel did or why not",
+        "description": "Whether it worked, and what Minicine did or why not",
         "content": {
           "application/json": {
             "schema": {
@@ -263,7 +263,7 @@
           },
           "message": {
             "type": "string",
-            "description": "A sentence for a person, such as \"Playing Pioneer One S1 · E3\" or \"Nothing called “xyz” in Reel\""
+            "description": "A sentence for a person, such as \"Playing Pioneer One S1 · E3\" or \"Nothing called “xyz” in Minicine\""
           },
           "title": {
             "$ref": "#/components/schemas/TitleSummary"
@@ -452,7 +452,7 @@
           },
           "line": {
             "type": "string",
-            "description": "What Reel's TV bar says"
+            "description": "What Minicine's TV bar says"
           }
         }
       },
@@ -465,7 +465,7 @@
         "properties": {
           "version": {
             "type": "string",
-            "description": "Reel's version (info.version: the app and its command share one version)"
+            "description": "Minicine's version (info.version: the app and its command share one version)"
           },
           "platform": {
             "type": "string",

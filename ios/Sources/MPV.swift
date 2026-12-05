@@ -4,7 +4,7 @@ import SwiftUI
 import UIKit
 
 // Playback is mpv itself (libmpv, from MPVKit), the same player IINA wraps on the Mac: MKV, HEVC, 10-bit, HDR
-// and styled subtitles all play, and audio/subtitle tracks have the same numbers as everywhere else in Reel.
+// and styled subtitles all play, and audio/subtitle tracks have the same numbers as everywhere else in Minicine.
 
 final class MetalLayer: CAMetalLayer {
     // MoltenVK briefly sets a 1x1 drawable to finish a presentation; ignoring it avoids a flicker
@@ -19,7 +19,7 @@ final class MPVCore: @unchecked Sendable {
     enum Event { case fileLoaded, ended(eof: Bool), double(String, Double?), flag(String, Bool), string(String, String?) }
     let layer = MetalLayer()
     private var mpv: OpaquePointer?
-    private let queue = DispatchQueue(label: "reel.mpv", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "minicine.mpv", qos: .userInitiated)
     var onEvent: ((Event) -> Void)?     // called on the main thread
 
     init?() {
@@ -255,9 +255,9 @@ struct MPVSurface: UIViewRepresentable {
     func updateUIView(_ v: Surface, context: Context) { if v.video !== core.layer { v.video = core.layer } }
 }
 
-/// Reads a video's length, picture and tracks with a windowless mpv (for files that didn't come from another Reel).
+/// Reads a video's length, picture and tracks with a windowless mpv (for files that didn't come from another Minicine).
 enum MPVProbe {
-    private static let queue = DispatchQueue(label: "reel.probe", qos: .utility)
+    private static let queue = DispatchQueue(label: "minicine.probe", qos: .utility)
 
     static func probe(_ url: URL) async -> Probe? {
         await withCheckedContinuation { c in queue.async { c.resume(returning: run(url)) } }

@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
-"""Reel's integration tests: the player, Play on TV (go2tv) and moving videos between devices, written once for
+"""Minicine's integration tests: the player, Play on TV (go2tv) and moving videos between devices, written once for
 macOS, Windows, Linux, the iPhone app and the Android app.
 
-Drives a Reel through its test driver (PROTOCOL.md) against generated test videos (tests/make-fixtures.sh) and a fake
+Drives a Minicine through its test driver (PROTOCOL.md) against generated test videos (tests/make-fixtures.sh) and a fake
 DLNA TV (tests/fake-tv/fake_tv.py). Standard library only.
 
-  python3 tests/integration/run.py                      # this platform's Reel; player and TV tests
+  python3 tests/integration/run.py                      # this platform's Minicine; player and TV tests
   python3 tests/integration/run.py --only cast          # just Play on TV (or: --only player)
-  python3 tests/integration/run.py --reel "dotnet core/Reel.Cli/bin/Release/net10.0/reel-cli.dll --driver"
-  python3 tests/integration/run.py --reel ios           # the iPhone app in the booted Simulator (ios/build.sh sim first)
-  python3 tests/integration/run.py --reel android       # the Android app on the running emulator (android/build.sh first)
+  python3 tests/integration/run.py --minicine "dotnet core/Minicine.Cli/bin/Release/net10.0/minicine-cli.dll --driver"
+  python3 tests/integration/run.py --minicine ios           # the iPhone app in the booted Simulator (ios/build.sh sim first)
+  python3 tests/integration/run.py --minicine android       # the Android app on the running emulator (android/build.sh first)
 
-The phone apps run the same player tests, then pass videos to and from a Mac Reel in both directions. They work in
+The phone apps run the same player tests, then pass videos to and from a Mac Minicine in both directions. They work in
 a scratch library inside the app (PROTOCOL.md), which is removed afterwards.
 
 On macOS the player tests open IINA (muted, windowed) for about half a minute. Nothing here touches the real
-library, settings, player socket or a real TV: the driver runs in a scratch REEL_DATA and casts only to the fake TV.
+library, settings, player socket or a real TV: the driver runs in a scratch MINICINE_DATA and casts only to the fake TV.
 Needs ffmpeg (fixtures), and go2tv for the TV tests (skipped, and reported, without it).
 """
 import argparse, json, os, queue, shlex, shutil, socket, subprocess, sys, tempfile, threading, time, urllib.parse, urllib.request
@@ -27,7 +27,7 @@ IS_MAC, IS_WIN = sys.platform == "darwin", os.name == "nt"
 # ---------- the driver ----------
 
 class HostFiles:
-    """The files of a Reel that runs on this computer (the iPhone Simulator included)."""
+    """The files of a Minicine that runs on this computer (the iPhone Simulator included)."""
     def read(self, p): return open(p, "rb").read()
     def write(self, p, data): open(p, "wb").write(data)
     def exists(self, p): return os.path.exists(p)
@@ -35,9 +35,9 @@ class HostFiles:
     def mtime(self, p): return os.path.getmtime(p)
 
 
-class Reel:
+class Minicine:
     fs = HostFiles()
-    link = None         # set when the two Reels can't find each other by themselves (the Android emulator)
+    link = None         # set when the two Minicines can't find each other by themselves (the Android emulator)
 
     def __init__(self, cmd, env):
         self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -77,7 +77,7 @@ class Reel:
             self.p.kill()
 
 
-class Remote(Reel):
+class Remote(Minicine):
     """A phone app's driver: the same JSON lines, over a local TCP port."""
     def __init__(self, port, fs=None, link=None):
         end = time.time() + 60
@@ -132,19 +132,19 @@ def sh(*cmd, check=True, **kw):
 
 
 class Simulator:
-    """Reel for iPhone in the booted iOS Simulator. Its files are on this Mac, and it shares the Mac's network."""
-    APP = "com.isaacrowntree.reel"
+    """Minicine for iPhone in the booted iOS Simulator. Its files are on this Mac, and it shares the Mac's network."""
+    APP = "com.isaacrowntree.minicine"
     platform = "ios"
 
     def __init__(self):
-        built = os.path.join(ROOT, "ios", "build", "dd", "Build", "Products", "Debug-iphonesimulator", "Reel.app")
+        built = os.path.join(ROOT, "ios", "build", "dd", "Build", "Products", "Debug-iphonesimulator", "Minicine.app")
         if os.path.isdir(built):
             sh("xcrun", "simctl", "install", "booted", built)
         try:
             box = sh("xcrun", "simctl", "get_app_container", "booted", self.APP, "data").decode().strip()
         except AssertionError:
-            raise SystemExit("Reel isn't installed in the booted Simulator. Run ios/build.sh sim first.")
-        self.scratch = os.path.join(box, "tmp", "reel-driver")
+            raise SystemExit("Minicine isn't installed in the booted Simulator. Run ios/build.sh sim first.")
+        self.scratch = os.path.join(box, "tmp", "minicine-driver")
 
     def start(self, fixtures=None):
         self.stop()
@@ -154,7 +154,7 @@ class Simulator:
         else:
             os.makedirs(videos)
         port = free_port()
-        sh("xcrun", "simctl", "launch", "booted", self.APP, env={**os.environ, "SIMCTL_CHILD_REEL_DRIVER": str(port)})
+        sh("xcrun", "simctl", "launch", "booted", self.APP, env={**os.environ, "SIMCTL_CHILD_MINICINE_DRIVER": str(port)})
         return Remote(port)
 
     def stop(self):
@@ -177,10 +177,10 @@ class AdbFiles:
 
 
 class Emulator:
-    """Reel for Android on the running emulator (or a phone on USB). Files go over adb. The emulator's network is
+    """Minicine for Android on the running emulator (or a phone on USB). Files go over adb. The emulator's network is
     private, so the suite tells each side where the other is (`link`): the Mac through a Bonjour record that leads to
     a forwarded port, the phone by the address the emulator has for this computer."""
-    APP = "com.isaacrowntree.reel"
+    APP = "com.isaacrowntree.minicine"
     platform = "android"
 
     def __init__(self):
@@ -190,7 +190,7 @@ class Emulator:
         if os.path.exists(apk):
             sh(*self.adb, "install", "-r", apk)
         elif self.APP not in sh(*self.adb, "shell", "pm", "list", "packages", self.APP).decode():
-            raise SystemExit("Reel isn't installed on the Android device. Run android/build.sh install first.")
+            raise SystemExit("Minicine isn't installed on the Android device. Run android/build.sh install first.")
         self.fs = AdbFiles(self.adb)
         self.base = f"/storage/emulated/0/Android/data/{self.APP}/cache/driver"
         if not self.fs.exists(os.path.dirname(self.base)):      # the app makes its own folders the first time it opens
@@ -262,7 +262,7 @@ class Emulator:
                 threading.Thread(target=pipe, args=(c, up), daemon=True).start()
                 threading.Thread(target=pipe, args=(up, c), daemon=True).start()
         threading.Thread(target=serve, daemon=True).start()
-        self.advert = subprocess.Popen(["dns-sd", "-R", d["device"], "_reel._tcp", "local", str(relay.getsockname()[1])],
+        self.advert = subprocess.Popen(["dns-sd", "-R", d["device"], "_minicine._tcp", "local", str(relay.getsockname()[1])],
                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def address(self, mac):
@@ -279,7 +279,7 @@ class FakeTV:
         self.p = subprocess.Popen([sys.executable, os.path.join(ROOT, "tests", "fake-tv", "fake_tv.py")], env=env,
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         until(lambda: self._get("/_state") is not None, 10, "fake TV didn't start")
-        self.address = f"127.0.0.1:{port + 1}"          # what Reel is given: SSDP asked directly on this port
+        self.address = f"127.0.0.1:{port + 1}"          # what Minicine is given: SSDP asked directly on this port
         self.location = f"{self.base}/description.xml"
 
     def _get(self, path):
@@ -339,10 +339,10 @@ class Skip(Exception):
 
 
 class Suite:
-    def __init__(self, reel, fixtures, tv=None, command=None, env=None):
-        self.r, self.fx, self.tv, self.command, self.env = reel, fixtures, tv, command, env
-        self.platform = reel("hello")["platform"]
-        self.items = {os.path.basename(i["path"]): i for i in reel("library")["items"]}
+    def __init__(self, minicine, fixtures, tv=None, command=None, env=None):
+        self.r, self.fx, self.tv, self.command, self.env = minicine, fixtures, tv, command, env
+        self.platform = minicine("hello")["platform"]
+        self.items = {os.path.basename(i["path"]): i for i in minicine("library")["items"]}
 
     def path(self, name):
         return os.path.join(self.fx, name)
@@ -581,7 +581,7 @@ def response_schema(method, path):
 
 
 class Command:
-    """The `reel` command: the Mac app binary itself, or reel-cli (shipped as reel.com on Windows)."""
+    """The `minicine` command: the Mac app binary itself, or minicine-cli (shipped as minicine.com on Windows)."""
     def __init__(self, cmd, env):
         self.cmd, self.env = cmd, env
 
@@ -595,9 +595,9 @@ class Command:
         try:
             body = json.loads(out)
         except ValueError:
-            raise AssertionError(f"reel {' '.join(args)}: not JSON (exit {code}): {out}")
+            raise AssertionError(f"minicine {' '.join(args)}: not JSON (exit {code}): {out}")
         method = next(iter(SPEC["paths"][path]))
-        validate(body, response_schema(method, path), f"reel {' '.join(args)}")
+        validate(body, response_schema(method, path), f"minicine {' '.join(args)}")
         return code, body
 
     def raw(self, line):
@@ -605,7 +605,7 @@ class Command:
         import socket as so
         s = so.socket(so.AF_UNIX, so.SOCK_STREAM)
         s.settimeout(20)
-        s.connect(self.env["REEL_CONTROL"])
+        s.connect(self.env["MINICINE_CONTROL"])
         s.sendall(line)
         out = b""
         while not out.endswith(b"\n"):
@@ -618,28 +618,28 @@ class Command:
 
 
 class ApiSuite(Suite):
-    reel_cmd = None
+    minicine_cmd = None
 
     def need_api(self):
-        if not ApiSuite.reel_cmd:
-            raise Skip("the reel command didn't start")
-        return ApiSuite.reel_cmd
+        if not ApiSuite.minicine_cmd:
+            raise Skip("the minicine command didn't start")
+        return ApiSuite.minicine_cmd
 
-    @test("reel command: help, off by default, then on when turned on")
+    @test("minicine command: help, off by default, then on when turned on")
     def t_api_on(self):
         cmd = Command(self.command, self.env)
         code, out = cmd("help")
-        assert code == 0 and "reel play" in out, f"help: {code} {out}"
+        assert code == 0 and "minicine play" in out, f"help: {code} {out}"
         code, out = cmd("status")
         assert code == 3 and "isn’t running" in out, f"answered while off: {code} {out}"
         r = self.r("api", on=True)
         assert r["running"], f"didn't start: {r}"
         if not IS_WIN:
-            mode = os.stat(self.env["REEL_CONTROL"]).st_mode & 0o777
+            mode = os.stat(self.env["MINICINE_CONTROL"]).st_mode & 0o777
             assert mode == 0o600, f"socket is {oct(mode)}, should be 0600 (only you)"
-        ApiSuite.reel_cmd = cmd
+        ApiSuite.minicine_cmd = cmd
 
-    @test("reel command: status and library match the contract")
+    @test("minicine command: status and library match the contract")
     def t_api_read(self):
         cmd = self.need_api()
         code, st = cmd.json("status", path="/api/status")
@@ -651,7 +651,7 @@ class ApiSuite(Suite):
         kinds = {t["kind"] for t in lib["titles"]}
         assert len(lib["titles"]) >= 5 and {"movie", "show"} <= kinds, lib
 
-    @test("reel command: play, open, search, pause answer as the contract says")
+    @test("minicine command: play, open, search, pause answer as the contract says")
     def t_api_actions(self):
         cmd = self.need_api()
         code, r = cmd.json("play", "no", "such", "film", "anywhere", path="/api/play")
@@ -663,7 +663,7 @@ class ApiSuite(Suite):
         code, out = cmd("pause")
         assert code == 1 and out == "Nothing is playing", out
 
-    @test("reel command: bad arguments and bad requests are refused")
+    @test("minicine command: bad arguments and bad requests are refused")
     def t_api_guard(self):
         cmd = self.need_api()
         code, out = cmd("play", "--bogus")
@@ -678,7 +678,7 @@ class ApiSuite(Suite):
             r = cmd.raw(b'{"method":"GET","path":"/api/play"}\n')
             assert r["status"] == 405, r
 
-    @test("reel command: cast to the TV, see it in status, stop it")
+    @test("minicine command: cast to the TV, see it in status, stop it")
     def t_api_cast(self):
         cmd = self.need_api()
         self.need_tv()
@@ -698,21 +698,21 @@ class ApiSuite(Suite):
 
 
 class DevicesSuite(ApiSuite):
-    """Two Reels on this computer (each with its own scratch data and folder) pair and pass videos to each other."""
-    other = None        # the second Reel
+    """Two Minicines on this computer (each with its own scratch data and folder) pair and pass videos to each other."""
+    other = None        # the second Minicine
     other_dir = None    # its (empty) library folder
-    peer = None         # its device id, as the first Reel knows it
+    peer = None         # its device id, as the first Minicine knows it
 
     def need_pair(self):
         if not DevicesSuite.peer:
-            raise Skip("the two Reels didn't pair (see above)")
+            raise Skip("the two Minicines didn't pair (see above)")
 
-    def job(self, reel, secs=60):
-        """Waits for a Reel's latest transfer to finish; returns it."""
+    def job(self, minicine, secs=60):
+        """Waits for a Minicine's latest transfer to finish; returns it."""
         def done():
-            jobs = reel("devices")["jobs"]
+            jobs = minicine("devices")["jobs"]
             return jobs[-1] if jobs and jobs[-1]["state"] != "running" else None
-        j = until(done, secs, lambda: f"transfer never finished: {reel('devices')['jobs']}")
+        j = until(done, secs, lambda: f"transfer never finished: {minicine('devices')['jobs']}")
         assert j["state"] == "finished", j
         return j
 
@@ -732,7 +732,7 @@ class DevicesSuite(ApiSuite):
         assert not shower("devices")["peers"], "a wrong code paired"
         joined = joiner("pair-join", code=code.lower(), **how)
         assert joined["ok"], joined
-        mine = until(lambda: shower("devices")["peers"], 10, "the first Reel never saw the pairing")
+        mine = until(lambda: shower("devices")["peers"], 10, "the first Minicine never saw the pairing")
         assert shower("devices")["code"] is None, "the code should stop working once used"
         if joiner.link:
             joiner.link.announce(joiner)
@@ -743,12 +743,12 @@ class DevicesSuite(ApiSuite):
     def theirs(self, name):
         return {os.path.basename(i["path"]): i for i in self.other("library")["items"]}.get(name)
 
-    @test("devices: two Reels pair with a code, and a wrong code is refused")
+    @test("devices: two Minicines pair with a code, and a wrong code is refused")
     def t_pair(self):
         if self.platform not in ("macos", "ios", "android"):
             raise Skip("moving videos between devices is in the Mac and phone apps so far")
         DevicesSuite.peer = self.pair(self.r, self.other)
-        until(lambda: self.r("devices")["peers"][0]["nearby"] and self.other("devices")["peers"][0]["nearby"], 15, "paired Reels never saw each other nearby")
+        until(lambda: self.r("devices")["peers"][0]["nearby"] and self.other("devices")["peers"][0]["nearby"], 15, "paired Minicines never saw each other nearby")
 
     @test("devices: the phone plays a video that stays on the Mac, which keeps awake and learns where it got to")
     def t_stream(self):
@@ -794,7 +794,7 @@ class DevicesSuite(ApiSuite):
         name = "Foreign Default Subs (2025) 1080p.mkv"
         src = self.path(name)
         data = self.r.fs.read(src)
-        part = os.path.join(DevicesSuite.other_dir, f".{name}.{len(data)}-{int(self.r.fs.mtime(src))}.reelpart")
+        part = os.path.join(DevicesSuite.other_dir, f".{name}.{len(data)}-{int(self.r.fs.mtime(src))}.minicinepart")
         self.other.fs.write(part, data[:len(data) // 2])
         assert self.r("send", paths=[src], peer=DevicesSuite.peer, move=False)["ok"]
         self.job(self.r)
@@ -824,7 +824,7 @@ class DevicesSuite(ApiSuite):
         assert self.r("fetch", ids=show["ids"], title=show["title"], peer=DevicesSuite.peer, move=True)["ok"]
         self.job(self.r)
         until(lambda: self.r.fs.exists(self.path(name)), 10, "the file never came back")
-        until(lambda: not self.theirs(name), 20, "the other Reel kept its copy after a move")
+        until(lambda: not self.theirs(name), 20, "the other Minicine kept its copy after a move")
 
 
 PLAYER = ["t_library", "t_play", "t_position", "t_pause", "t_next", "t_stop"]
@@ -848,14 +848,14 @@ def display_asleep():
         return False
 
 
-def default_reel():
+def default_minicine():
     if IS_MAC:
-        exe = os.path.join(ROOT, "macos", ".build", "release", "Reel")
+        exe = os.path.join(ROOT, "macos", ".build", "release", "Minicine")
         if not os.path.exists(exe):
             subprocess.run(["swift", "build", "-c", "release"], cwd=os.path.join(ROOT, "macos"), check=True)
         return [exe, "--driver"]
-    dll = os.path.join(ROOT, "core", "Reel.Cli", "bin", "Release", "net10.0", "reel-cli.dll")
-    subprocess.run(["dotnet", "build", os.path.join(ROOT, "core", "Reel.Cli"), "-c", "Release", "-v", "q", "-nologo"], check=True)
+    dll = os.path.join(ROOT, "core", "Minicine.Cli", "bin", "Release", "net10.0", "minicine-cli.dll")
+    subprocess.run(["dotnet", "build", os.path.join(ROOT, "core", "Minicine.Cli"), "-c", "Release", "-v", "q", "-nologo"], check=True)
     return ["dotnet", dll, "--driver"]
 
 
@@ -877,19 +877,19 @@ def run_tests(suite, names):
 
 
 def phone_main(kind, only, fixtures):
-    """The phone apps: the player tests on the phone, then videos passed between it and a Mac Reel, each way round."""
+    """The phone apps: the player tests on the phone, then videos passed between it and a Mac Minicine, each way round."""
     phone = Simulator() if kind == "ios" else Emulator()
     total = failed = skipped = 0
     mac = mac_data = app = None
 
     def a_mac(folder_has_videos):
         nonlocal mac, mac_data
-        mac_data = os.path.realpath(tempfile.mkdtemp(prefix="reel-it-mac-"))
+        mac_data = os.path.realpath(tempfile.mkdtemp(prefix="minicine-it-mac-"))
         videos = os.path.join(mac_data, "videos")
         shutil.copytree(fixtures, videos) if folder_has_videos else os.makedirs(videos)
-        env = {**os.environ, "REEL_DATA": mac_data, "REEL_DIRS": videos, "REEL_CONTROL": os.path.join(mac_data, "c.sock"),
-               "REEL_WATCH_LATER": os.path.join(mac_data, "watch_later")}
-        mac = Reel(default_reel(), env)
+        env = {**os.environ, "MINICINE_DATA": mac_data, "MINICINE_DIRS": videos, "MINICINE_CONTROL": os.path.join(mac_data, "c.sock"),
+               "MINICINE_WATCH_LATER": os.path.join(mac_data, "watch_later")}
+        mac = Minicine(default_minicine(), env)
         mac("library")
         return videos
 
@@ -910,13 +910,13 @@ def phone_main(kind, only, fixtures):
     try:
         app = phone.start(fixtures)
         hello = app("hello")
-        print(f"Reel on {hello['platform']}, player {hello['player']}\n")
+        print(f"Minicine on {hello['platform']}, player {hello['player']}\n")
         Suite.played = False
         suite = DevicesSuite(app, hello["root"])
         go(suite, ["t_library"] + (PLAYER[1:] if only in (None, "player") else []))
         if only in (None, "devices"):
             if not IS_MAC:
-                raise SystemExit("the device tests pair the phone with Reel for Mac, so they run on a Mac")
+                raise SystemExit("the device tests pair the phone with Minicine for Mac, so they run on a Mac")
             print("\nThe phone sends to a Mac:")
             DevicesSuite.peer, DevicesSuite.other_dir = None, a_mac(False)
             DevicesSuite.other = mac
@@ -937,29 +937,29 @@ def phone_main(kind, only, fixtures):
 def main():
     import urllib.parse  # noqa: F401  (used in tests)
     ap = argparse.ArgumentParser()
-    ap.add_argument("--reel", help="driver command (default: this platform's Reel), or `ios` / `android` for the phone apps")
+    ap.add_argument("--minicine", help="driver command (default: this platform's Minicine), or `ios` / `android` for the phone apps")
     ap.add_argument("--only", choices=["player", "cast", "api", "devices"])
     args = ap.parse_args()
 
     fixtures = os.path.join(ROOT, "tests", ".fixtures")
     print("Making test videos…")
     subprocess.run(["bash", os.path.join(ROOT, "tests", "make-fixtures.sh"), fixtures], check=True, stdout=subprocess.DEVNULL)
-    if args.reel in ("ios", "android"):
+    if args.minicine in ("ios", "android"):
         if args.only in ("cast", "api"):
-            raise SystemExit("the phone apps have no Play on TV and no reel command")
-        return phone_main(args.reel, args.only, fixtures)
-    data = tempfile.mkdtemp(prefix="reel-it-")
-    env = {**os.environ, "REEL_DATA": data, "REEL_DIRS": fixtures,
-           "REEL_PLAYER_ARGS": "--mpv-mute=yes" if IS_MAC else "--vo=null --ao=null --force-window=no",
-           "REEL_CONTROL": f"reel-it-{os.getpid()}" if IS_WIN else os.path.join(data, "c.sock")}
+            raise SystemExit("the phone apps have no Play on TV and no minicine command")
+        return phone_main(args.minicine, args.only, fixtures)
+    data = tempfile.mkdtemp(prefix="minicine-it-")
+    env = {**os.environ, "MINICINE_DATA": data, "MINICINE_DIRS": fixtures,
+           "MINICINE_PLAYER_ARGS": "--mpv-mute=yes" if IS_MAC else "--vo=null --ao=null --force-window=no",
+           "MINICINE_CONTROL": f"minicine-it-{os.getpid()}" if IS_WIN else os.path.join(data, "c.sock")}
     if IS_MAC:
-        env["REEL_WATCH_LATER"] = os.path.join(data, "watch_later")
-    cmd = args.reel.split() if args.reel else default_reel()
-    reel = Reel(cmd, env)
-    hello = reel("hello")
+        env["MINICINE_WATCH_LATER"] = os.path.join(data, "watch_later")
+    cmd = args.minicine.split() if args.minicine else default_minicine()
+    minicine = Minicine(cmd, env)
+    hello = minicine("hello")
     assert hello["ok"], hello
     tv = FakeTV(free_port()) if hello.get("go2tv") and args.only != "player" else None
-    print(f"Reel on {hello['platform']}, player {hello['player']}, go2tv {hello.get('go2tv') or 'not installed'}\n")
+    print(f"Minicine on {hello['platform']}, player {hello['player']}, go2tv {hello.get('go2tv') or 'not installed'}\n")
 
     only = args.only
     names = ["t_library"] + (PLAYER[1:] if only in (None, "player") else []) + (CAST if only in (None, "cast") else []) + (API if only in (None, "api") else []) \
@@ -968,19 +968,19 @@ def main():
     failed = skipped = 0
     try:
         if "t_pair" in names:
-            # A second Reel with nothing in its library, for the first to pair with.
-            other_data = tempfile.mkdtemp(prefix="reel-it2-")
+            # A second Minicine with nothing in its library, for the first to pair with.
+            other_data = tempfile.mkdtemp(prefix="minicine-it2-")
             DevicesSuite.other_dir = os.path.join(other_data, "videos")
             os.makedirs(DevicesSuite.other_dir)
-            env2 = {**env, "REEL_DATA": other_data, "REEL_DIRS": DevicesSuite.other_dir, "REEL_CONTROL": os.path.join(other_data, "c.sock"),
-                    "REEL_WATCH_LATER": os.path.join(other_data, "watch_later")}
-            other = DevicesSuite.other = Reel(cmd, env2)
+            env2 = {**env, "MINICINE_DATA": other_data, "MINICINE_DIRS": DevicesSuite.other_dir, "MINICINE_CONTROL": os.path.join(other_data, "c.sock"),
+                    "MINICINE_WATCH_LATER": os.path.join(other_data, "watch_later")}
+            other = DevicesSuite.other = Minicine(cmd, env2)
             other("library")
-        # The reel command: the same program without --driver.
-        s = DevicesSuite(reel, fixtures, tv, [c for c in cmd if c != "--driver"], env)
+        # The minicine command: the same program without --driver.
+        s = DevicesSuite(minicine, fixtures, tv, [c for c in cmd if c != "--driver"], env)
         failed, skipped = run_tests(s, names)
     finally:
-        reel.close()
+        minicine.close()
         if other:
             other.close()
             shutil.rmtree(other_data, ignore_errors=True)

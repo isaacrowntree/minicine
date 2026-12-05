@@ -2,7 +2,7 @@ import ImageIO
 import MediaPlayer
 import SwiftUI
 
-// The phone's share of Reel's motion: things arrive once (never replayed when you come back), respond to a press,
+// The phone's share of Minicine's motion: things arrive once (never replayed when you come back), respond to a press,
 // and take their colour from the artwork, as on the Mac.
 
 /// What has already animated in this session.

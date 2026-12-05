@@ -1,6 +1,6 @@
-# Build (and, for Linux, run) Reel's Windows and Linux apps on any machine with Docker.
-#   docker build -t reel-build docker/
-#   docker run --rm -v "$PWD:/src" reel-build ./docker/build.sh
+# Build (and, for Linux, run) Minicine's Windows and Linux apps on any machine with Docker.
+#   docker build -t minicine-build docker/
+#   docker run --rm -v "$PWD:/src" minicine-build ./docker/build.sh
 FROM mcr.microsoft.com/dotnet/sdk:10.0
 
 # GTK4 + libadwaita to build/run the Linux app; mpv/ffmpeg for playback and thumbnails;

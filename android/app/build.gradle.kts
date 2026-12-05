@@ -3,10 +3,10 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 android {
-    namespace = "com.isaacrowntree.reel"
+    namespace = "com.isaacrowntree.minicine"
     compileSdk = 37
     defaultConfig {
-        applicationId = "com.isaacrowntree.reel"
+        applicationId = "com.isaacrowntree.minicine"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
@@ -28,6 +28,6 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.activity:activity-compose:1.11.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
-    implementation("dev.jdtech.mpv:libmpv:1.1.0")                      // mpv itself, as on every other Reel
+    implementation("dev.jdtech.mpv:libmpv:1.1.0")                      // mpv itself, as on every other Minicine
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")     // scanning and drawing the pairing code
 }

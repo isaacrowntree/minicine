@@ -4,7 +4,7 @@
 [GroupB] Dual Opus Show - S01E01.mkv | audio=A1 | subs=S1 | -> auto: Japanese audio, full English subtitles
 [GroupC] Multi Sub Show - 01 [1080p].mkv | audio=A1 | subs=S1 | -> auto: Japanese audio, full English subtitles
 [GroupD] No English Subs - 01.mkv | audio=A1 | subs=- | -> auto: Japanese audio (no English subtitles in this file)
-[GroupE] Unlabelled Audio - 01.mkv | audio=- | subs=S1 | -> unsure: Audio tracks aren’t labelled with a language. Pick once and Reel will remember this pattern.
+[GroupE] Unlabelled Audio - 01.mkv | audio=- | subs=S1 | -> unsure: Audio tracks aren’t labelled with a language. Pick once and Minicine will remember this pattern.
 English Film (1994) 1080p.mkv | audio=- | subs=- | -> fileDefault: 
 Foreign Default Subs (2025) 1080p.mkv | audio=- | subs=S2 | -> auto: Original audio, full English subtitles
 Korean Film (2024) 2160p.mp4 | audio=- | subs=S1 | -> auto: Korean audio, full English subtitles

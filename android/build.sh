@@ -9,5 +9,5 @@ APK=app/build/outputs/apk/debug/app-debug.apk
 echo "Built $APK ($(/usr/bin/du -h "$APK" | cut -f1))"
 if [ "${1:-}" = install ]; then
   "$ANDROID_HOME/platform-tools/adb" install -r "$APK"
-  "$ANDROID_HOME/platform-tools/adb" shell am start -n com.isaacrowntree.reel/.MainActivity >/dev/null
+  "$ANDROID_HOME/platform-tools/adb" shell am start -n com.isaacrowntree.minicine/.MainActivity >/dev/null
 fi

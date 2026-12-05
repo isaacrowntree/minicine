@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Minicine
+GenericName=Video Library
+Comment=A poster wall for the videos in your folders
+Exec=minicine %u
+Icon=minicine
+Terminal=false
+Categories=AudioVideo;Video;Player;GTK;GNOME;
+Keywords=movies;shows;tv;mpv;library;
+StartupNotify=true
+MimeType=x-scheme-handler/minicine;

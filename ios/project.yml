@@ -1,6 +1,6 @@
-# Reel for iPhone and iPad. `xcodegen generate` (build.sh does this). Models, track rules, metadata and the
-# device-to-device transfer code are the Mac app's own files (../macos/Sources/Reel), compiled into both.
-name: Reel
+# Minicine for iPhone and iPad. `xcodegen generate` (build.sh does this). Models, track rules, metadata and the
+# device-to-device transfer code are the Mac app's own files (../macos/Sources/Minicine), compiled into both.
+name: Minicine
 options:
   bundleIdPrefix: com.isaacrowntree
   deploymentTarget: { iOS: "18.0" }
@@ -9,27 +9,27 @@ packages:
     url: https://github.com/mpvkit/MPVKit.git
     exactVersion: 0.41.0
 targets:
-  Reel:
+  Minicine:
     type: application
     platform: iOS
     sources:
       - path: Sources
       - path: Assets.xcassets
-      - path: ../macos/Sources/Reel/Models.swift
+      - path: ../macos/Sources/Minicine/Models.swift
         group: Shared
-      - path: ../macos/Sources/Reel/TrackPicker.swift
+      - path: ../macos/Sources/Minicine/TrackPicker.swift
         group: Shared
-      - path: ../macos/Sources/Reel/LibraryCore.swift
+      - path: ../macos/Sources/Minicine/LibraryCore.swift
         group: Shared
-      - path: ../macos/Sources/Reel/Transfer.swift
+      - path: ../macos/Sources/Minicine/Transfer.swift
         group: Shared
     dependencies:
       - package: MPVKit
         product: MPVKit
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.isaacrowntree.reel
-        PRODUCT_NAME: Reel
+        PRODUCT_BUNDLE_IDENTIFIER: com.isaacrowntree.minicine
+        PRODUCT_NAME: Minicine
         INFOPLIST_FILE: Info.plist
         GENERATE_INFOPLIST_FILE: NO
         SWIFT_VERSION: "5.0"
@@ -38,5 +38,5 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_STYLE: Automatic
-        DEVELOPMENT_TEAM: ${REEL_TEAM}
+        DEVELOPMENT_TEAM: ${MINICINE_TEAM}
         ENABLE_USER_SCRIPT_SANDBOXING: NO
