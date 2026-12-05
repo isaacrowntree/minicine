@@ -215,3 +215,14 @@ h3 { font-size: 21px; font-weight: 760; font-stretch: 85%; line-height: 1.15; le
   .window--hero { transform: none !important; }
   .btn, .step, .shot, .tour__dots li { transition: none; }
 }
+
+/* Hero pillars and the why cards */
+.pillars { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; max-width: 1120px; margin: 44px auto 0; padding: 0; text-align: left; }
+.pillars li { display: flex; flex-direction: column; gap: 6px; padding: 18px 20px; border: 1px solid var(--line); border-radius: 14px; background: rgba(20, 20, 24, 0.7); }
+.pillars b { color: var(--gold); font-size: 16px; font-weight: 700; }
+.pillars span { color: var(--dim); font-size: 14.5px; line-height: 1.5; }
+.apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 18px; }
+.app { display: flex; flex-direction: column; gap: 8px; padding: 24px 26px; border: 1px solid var(--line); border-radius: 16px; background: #141418; }
+.app b { font-size: 21px; font-weight: 740; }
+.app span:last-child { color: var(--dim); font-size: 15.5px; line-height: 1.5; }
+.app__tag { color: var(--gold); font-size: 12px; font-weight: 650; letter-spacing: 0.14em; text-transform: uppercase; }

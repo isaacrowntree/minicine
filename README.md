@@ -6,6 +6,8 @@
 
 **A poster-wall browser for the videos already on your computer, for macOS, Windows and Linux.** Choose the folders where your videos live (it asks on first launch) and your films and shows look the way a streaming service shows them: backdrops, title logos, descriptions, episode lists, progress bars and a Continue watching row. Press Play and the file opens in a real video player (IINA on the Mac, mpv elsewhere), so 10-bit, HEVC, HDR, Dolby Vision and MKV files just play. **MIT licensed.**
 
+**Why Reel:** it's free (no subscription, account, ads or server), native and fast on every platform with mpv doing the playing, on every device you own (Mac, Windows, Linux, iPhone, Android), and it plays what no streaming service will: the files you already own, at their original quality, never pulled from the catalogue. MIT: fork it and make it yours.
+
 ### ▶ [Docs and downloads](https://isaacrowntree.com/reel/)
 
 [![Opening a title: the card's artwork grows out of its row into the details page, whose description, cast and audio and subtitle choices settle in around it](docs/zoom-2.gif)](https://isaacrowntree.com/reel/)
