@@ -7,7 +7,7 @@
     <RootNamespace>Minicine.Linux</RootNamespace>
     <AssemblyName>minicine</AssemblyName>
     <LangVersion>latest</LangVersion>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <InvariantGlobalization>true</InvariantGlobalization>
     <NoWarn>$(NoWarn);CS0618</NoWarn>
   </PropertyGroup>
