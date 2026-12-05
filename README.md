@@ -6,7 +6,7 @@
 
 **A poster-wall browser for the videos already on your computer, for macOS, Windows and Linux.** Choose the folders where your videos live (it asks on first launch) and your films and shows look the way a streaming service shows them: backdrops, title logos, descriptions, episode lists, progress bars and a Continue watching row. Press Play and the file opens in a real video player (IINA on the Mac, mpv elsewhere), so 10-bit, HEVC, HDR, Dolby Vision and MKV files just play. **MIT licensed.**
 
-**Why Reel:** it's free (no subscription, account, ads or server), native and fast on every platform with mpv doing the playing, on every device you own (Mac, Windows, Linux, iPhone, Android), and it plays what no streaming service will: the files you already own, at their original quality, never pulled from the catalogue. MIT: fork it and make it yours.
+**Why Reel:** it's for getting what you download, from BitTorrent or anywhere else, into a shape you can actually watch, on the one device you carry. Plex and Jellyfin assume a server at home and several screens around it; if you're a traveller or a digital nomad you just want it to work, and Reel does: no server, no account, works offline. Free, open source (MIT) and infinitely customisable.
 
 ### ▶ [Docs and downloads](https://isaacrowntree.com/reel/)
 
