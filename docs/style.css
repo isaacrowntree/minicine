@@ -226,3 +226,4 @@ h3 { font-size: 21px; font-weight: 760; font-stretch: 85%; line-height: 1.15; le
 .app b { font-size: 21px; font-weight: 740; }
 .app span:last-child { color: var(--dim); font-size: 15.5px; line-height: 1.5; }
 .app__tag { color: var(--gold); font-size: 12px; font-weight: 650; letter-spacing: 0.14em; text-transform: uppercase; }
+.apps--4 { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
