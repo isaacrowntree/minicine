@@ -290,7 +290,7 @@ fun DetailScreen(app: MinicineApp, t: Title, dev: DevicesState, back: () -> Unit
     val haptic = LocalHapticFeedback.current
     var deleting by remember { mutableStateOf<List<Item>?>(null) }
     var expanded by remember { mutableStateOf(false) }
-    val seasons = remember(t.episodes) { t.episodes.map { e -> e.season ?: 1 }.distinct().sorted() }
+    val seasons = remember(t.episodes) { t.episodes.map { e -> e.season ?: 1 }.distinct().sortedBy { Library.seasonOrder(it) } }
     var season by remember(t.id) { mutableStateOf<Int?>(null) }
     val tint by animateColorAsState(ambientColor(art) ?: Color.Transparent, tween(600), label = "ambient")
     // The artwork's own colour, fading into the app's black.
@@ -356,9 +356,9 @@ fun DetailScreen(app: MinicineApp, t: Title, dev: DevicesState, back: () -> Unit
                         if (seasons.size > 1) Box {
                             var menu by remember { mutableStateOf(false) }
                             Row(Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.1f)).clickable { menu = true }.padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("Season $current", fontSize = 14.sp, fontWeight = FontWeight.Medium); Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(20.dp))
+                                Text(if (current == 0) "Specials" else "Season $current", fontSize = 14.sp, fontWeight = FontWeight.Medium); Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(20.dp))
                             }
-                            DropdownMenu(menu, { menu = false }, containerColor = Panel) { for (s in seasons) DropdownMenuItem({ Text("Season $s") }, { menu = false; season = s }) }
+                            DropdownMenu(menu, { menu = false }, containerColor = Panel) { for (s in seasons) DropdownMenuItem({ Text(if (s == 0) "Specials" else "Season $s") }, { menu = false; season = s }) }
                         }
                     }
                     for (e in t.episodes.filter { e -> (e.season ?: 1) == current }) EpisodeRow(app, t, e, dev) { deleting = listOf(e) }

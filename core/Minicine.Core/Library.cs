@@ -19,7 +19,7 @@ public sealed class Library
 {
     public static readonly HashSet<string> VideoExt = new(StringComparer.OrdinalIgnoreCase) { ".mkv", ".mp4", ".m4v", ".mov", ".avi", ".webm", ".ts", ".m2ts", ".wmv", ".flv" };
     const double MinSeconds = 30;
-    public const int MetaVersion = 6;
+    public const int MetaVersion = 7;
 
     sealed class CacheFile { public Dictionary<string, Probe> Probes { get; set; } = []; public Dictionary<string, Meta?> Meta { get; set; } = []; }
     sealed class StateFile
@@ -136,10 +136,11 @@ public sealed class Library
         lock (gate) foreach (var (k, p) in probed) cache.Probes[k] = p;
 
         var items = new List<Item>();
-        foreach (var f in files)
+        var playable = files.Select(f => (f, p: cache.Probes.GetValueOrDefault(f.Key))).Where(x => x.p is { } p && p.Duration >= MinSeconds).ToList();
+        var names = Parser.ParseAll(playable.Select(x => (x.f.Path, x.p!.Duration)).ToList(), roots);
+        foreach (var ((f, p0), parsed) in playable.Zip(names))
         {
-            if (!cache.Probes.TryGetValue(f.Key, out var p) || p.Duration < MinSeconds) continue;
-            var parsed = Parser.Parse(f.Path, roots);
+            var p = p0!;
             var kind = parsed.Kind == Kind.Movie && parsed.Year is null && p.Duration < 40 * 60 ? Kind.Video : parsed.Kind;
             var id = IdFor(f.Path);
             items.Add(new Item
@@ -276,12 +277,24 @@ public sealed class Library
         }
         foreach (var s in shows.Values)
         {
-            s.Episodes.Sort((a, b) => (a.Season ?? 0, a.Episode ?? 0).CompareTo((b.Season ?? 0, b.Episode ?? 0)));
+            s.Episodes.Sort((a, b) => (SeasonOrder(a.Season), a.Episode ?? 0).CompareTo((SeasonOrder(b.Season), b.Episode ?? 0)));
             s.Added = s.Episodes.Max(e => e.Added);
             s.Played = s.Episodes.Max(e => e.LastPlayed);
             s.Item = NextEpisode(s.Episodes);
         }
         Titles = list;
+    }
+
+    /// Specials (season 0) come after the seasons, so a show starts at S1 E1.
+    public static int SeasonOrder(int? s) => s == 0 ? 1000 : s ?? 1;
+
+    /// For a show's lookup: the highest episode number you have in each season.
+    public static Dictionary<int, int> Have(IEnumerable<Item> items, string? key)
+    {
+        var have = new Dictionary<int, int>();
+        if (key is null) return have;
+        foreach (var it in items.Where(i => i.ShowKey == key)) have[it.Season ?? 1] = Math.Max(have.GetValueOrDefault(it.Season ?? 1), it.Episode ?? 0);
+        return have;
     }
 
     public static Item NextEpisode(List<Item> eps)
@@ -592,7 +605,7 @@ public sealed class Library
                 lock (gate) if (cache.Meta.TryGetValue(k, out var existing) && (existing is null || existing.Version >= MetaVersion)) continue;
                 try
                 {
-                    var m = await CinemetaAsync(it.Title, it.Year, it.Kind == Kind.Episode, Util.Md5(k)[..12]);
+                    var m = await CinemetaAsync(it.Title, it.Year, it.Kind == Kind.Episode, Util.Md5(k)[..12], Have(Items, it.ShowKey));
                     lock (gate) cache.Meta[k] = m;
                     SaveCache(); Rebuild(); Notify();
                     await PrefetchStillsAsync(it, m);
@@ -614,19 +627,29 @@ public sealed class Library
             await StillAsync(e.Still!);
     }
 
-    public static async Task<Meta?> CinemetaAsync(string title, int? year, bool series, string name)
+    /// `have`: for a show, the highest episode number you have in each season. A search result whose episode list stops
+    /// short of them (the OVA when you have the series, say) gives way to the next likely one.
+    public static async Task<Meta?> CinemetaAsync(string title, int? year, bool series, string name, Dictionary<int, int>? have = null)
     {
         var type = series ? "series" : "movie";
         using var search = JsonDocument.Parse(await http.GetStringAsync($"https://v3-cinemeta.strem.io/catalog/{type}/top/search={Uri.EscapeDataString(title)}.json"));
         var results = search.RootElement.TryGetProperty("metas", out var ms) ? ms.EnumerateArray().ToList() : [];
         static string S(JsonElement e, string k) => e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? Util.Text(v.GetString()!) : "";
-        var idx = ChooseMatch(results.Select(r => (S(r, "name"), int.TryParse(S(r, "releaseInfo").AsSpan(0, Math.Min(4, S(r, "releaseInfo").Length)), out var ry) ? (int?)ry : null)).ToList(), title, year, series);
-        if (idx is null) return null;
-        var pick = results[idx.Value];
-        var imdb = S(pick, "imdb_id") is { Length: > 0 } i ? i : S(pick, "id");
+        var ranked = RankMatches(results.Select(r => (S(r, "name"), int.TryParse(S(r, "releaseInfo").AsSpan(0, Math.Min(4, S(r, "releaseInfo").Length)), out var ry) ? (int?)ry : null)).ToList(), title, year, series);
+        var needed = (have ?? []).Where(kv => kv.Key > 0).ToDictionary();
+        string imdb = "";
+        JsonElement d = default;
+        var tries = 0;
+        foreach (var i in ranked.Take(series && needed.Count > 0 ? 3 : 1))
+        {
+            var cid = S(results[i], "imdb_id") is { Length: > 0 } x ? x : S(results[i], "id");
+            if (cid.Length == 0) continue;
+            using var detailDoc = JsonDocument.Parse(await http.GetStringAsync($"https://v3-cinemeta.strem.io/meta/{type}/{cid}.json"));
+            var dd = detailDoc.RootElement.TryGetProperty("meta", out var dm) ? dm.Clone() : results[i].Clone();
+            if (tries++ == 0 || imdb.Length == 0) { imdb = cid; d = dd; }
+            if (needed.Count == 0 || Covers(dd, needed)) { imdb = cid; d = dd; break; }
+        }
         if (imdb.Length == 0) return null;
-        using var detailDoc = JsonDocument.Parse(await http.GetStringAsync($"https://v3-cinemeta.strem.io/meta/{type}/{imdb}.json"));
-        var d = detailDoc.RootElement.TryGetProperty("meta", out var dm) ? dm : pick;
         static List<string>? L(JsonElement e, string k) => e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Array
             ? v.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => Util.Text(x.GetString()!)).ToList() : null;
         static int? Num(JsonElement e, string k) => e.TryGetProperty(k, out var v)
@@ -639,7 +662,7 @@ public sealed class Library
             eps = videos.EnumerateArray().Select(v =>
             {
                 var s = Num(v, "season"); var e = Num(v, "episode") ?? Num(v, "number");
-                if (s is null or 0 || e is null) return null;
+                if (s is null or < 0 || e is null) return null;
                 var ov = (S(v, "overview") is { Length: > 0 } o ? o : S(v, "description")).Trim();
                 var aired = S(v, "firstAired") is { Length: > 0 } fa ? fa : S(v, "released") is { Length: > 0 } rl ? rl : null;
                 double? rating = v.TryGetProperty("rating", out var rv) ? rv.ValueKind == JsonValueKind.Number ? rv.GetDouble()
@@ -661,26 +684,45 @@ public sealed class Library
         };
     }
 
-    /// Which search result (if any) is really this title. With a year, the year must match (±1). Without one, a film's
-    /// name must mostly match; a show takes the first result, because Cinemeta also searches alternate titles
-    /// (a romanised anime name finds its English title).
+    /// Which search result (if any) is really this title. Mirrors Library.chooseMatch in LibraryCore.swift.
     public static int? ChooseMatch(IReadOnlyList<(string Name, int? Year)> results, string title, int? year, bool series)
+        => RankMatches(results, title, year, series) is { Count: > 0 } r ? r[0] : null;
+
+    /// Words that make a search result a different release of the same story: "Kiss x Sis OVA", "… The Movie".
+    static readonly HashSet<string> OtherRelease = ["ova", "ovas", "oav", "oad", "ona", "movie", "film", "special", "specials", "recap", "gekijouban"];
+
+    /// The search results that could be this title, likeliest first. With a year, the year must match (±1). Without one,
+    /// a film's name must mostly match; a show keeps every result, because Cinemeta also searches alternate titles
+    /// (a romanised anime name finds its English title). Then: an exact name first, and a result that is (or isn't) an
+    /// OVA / film / special when the title isn't (or is) goes last; otherwise Cinemeta's order. Mirrors rankMatches in LibraryCore.swift.
+    public static List<int> RankMatches(IReadOnlyList<(string Name, int? Year)> results, string title, int? year, bool series)
     {
-        if (results.Count == 0) return null;
-        if (year is { } y)
+        static HashSet<string> Words(string s) => Util.Normalize(s).Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet();
+        var want = Words(title);
+        var wantName = Util.Normalize(title);
+        double Similarity(int i) { var got = Words(results[i].Name); return want.Intersect(got).Count() / (double)Math.Max(1, want.Union(got).Count()); }
+        var idx = Enumerable.Range(0, results.Count);
+        if (year is { } y) idx = idx.Where(i => results[i].Year is { } ry && Math.Abs(ry - y) <= 1);
+        else if (!series) idx = idx.Where(i => Similarity(i) > 0.6);
+        double Score(int i)
         {
-            for (var i = 0; i < results.Count; i++) if (results[i].Year is { } ry && Math.Abs(ry - y) <= 1) return i;
-            return null;
+            var got = Words(results[i].Name);
+            var diff = new HashSet<string>(got); diff.SymmetricExceptWith(want); diff.IntersectWith(OtherRelease);
+            return (Util.Normalize(results[i].Name) == wantName ? 2 : 0) - diff.Count - 0.01 * i;
         }
-        if (series) return 0;
-        var want = Util.Normalize(title).Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet();
-        for (var i = 0; i < results.Count; i++)
-        {
-            var got = Util.Normalize(results[i].Name).Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet();
-            var overlap = want.Intersect(got).Count() / (double)Math.Max(1, want.Union(got).Count());
-            if (overlap > 0.6) return i;
-        }
-        return null;
+        return idx.OrderByDescending(Score).ToList();
+    }
+
+    /// Whether a show's Cinemeta entry has the episodes you have (season → highest episode number).
+    static bool Covers(JsonElement detail, Dictionary<int, int> have)
+    {
+        static int? Num(JsonElement e, string k) => e.TryGetProperty(k, out var v)
+            ? v.ValueKind == JsonValueKind.Number ? v.GetInt32() : int.TryParse(v.ValueKind == JsonValueKind.String ? v.GetString() : null, out var n) ? n : null : null;
+        var top = new Dictionary<int, int>();
+        if (detail.TryGetProperty("videos", out var videos) && videos.ValueKind == JsonValueKind.Array)
+            foreach (var v in videos.EnumerateArray())
+                if (Num(v, "season") is { } s && (Num(v, "episode") ?? Num(v, "number")) is { } e) top[s] = Math.Max(top.GetValueOrDefault(s), e);
+        return have.All(kv => top.GetValueOrDefault(kv.Key) >= kv.Value);
     }
 
     static async Task<string?> SaveImage(string url, string file)

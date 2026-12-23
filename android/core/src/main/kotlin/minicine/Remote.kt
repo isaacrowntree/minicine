@@ -102,9 +102,12 @@ class Remote(private val lib: Library, private val devices: Devices, private val
             if (p.id !in catalogs) runCatching { json.decodeFromString(Catalog.serializer(), file(p.id).readText()) }.getOrNull()?.let { catalogs[p.id] = it }
             val c = catalogs[p.id] ?: continue
             for ((k, m) in c.metas) metas.putIfAbsent(k, m)
-            for (r in c.items) {
-                val f = pretend(r) ?: continue
-                var parsed = Parser.parse(f, lib.root)
+            // Named the way they would be if they were here, so they land in the same shows and find the same artwork.
+            val here = c.items.mapNotNull { r -> pretend(r)?.let { r to it } }
+            val names = Parser.parseAll(here.map { it.second to it.first.probe.duration }, lib.root)
+            for ((rf, parsed0) in here.zip(names)) {
+                val (r, f) = rf
+                var parsed = parsed0
                 if (parsed.kind == Kind.MOVIE && parsed.year == null && r.probe.duration < 40 * 60) parsed = parsed.copy(kind = Kind.VIDEO)
                 items += Item("${p.id}:${r.id}", f, f.relativeTo(lib.root).invariantSeparatorsPath, parsed.title, parsed.year, parsed.season, parsed.episode,
                     parsed.kind, r.probe, r.size, (r.mtime * 1000).toLong(), r.resume, r.played?.toLong(), r.watched, Away(p.id, r.id))

@@ -165,9 +165,10 @@ final class Library: TransferHost {
         for f in missing { if let p = probed[f.url] { cache.probes[f.key] = p } }
 
         var out: [Item] = []
-        for f in files {
-            guard let p = cache.probes[f.key], p.duration >= Library.minSeconds else { continue }
-            var parsed = Parser.parse(f.url, roots: roots)
+        let playable = files.compactMap { f in cache.probes[f.key].flatMap { $0.duration >= Library.minSeconds ? (f, $0) : nil } }
+        let names = Parser.parseAll(playable.map { ($0.0.url, $0.1.duration) }, roots: roots)
+        for ((f, p), parsed) in zip(playable, names) {
+            var parsed = parsed
             // No year and short: a clip, not a film.
             if parsed.kind == .movie && parsed.year == nil && p.duration < 40 * 60 { parsed.kind = .video }
             let id = Library.id(for: f.url.path)
@@ -524,7 +525,8 @@ final class Library: TransferHost {
             if let existing = cache.meta[k], (existing?.version ?? 0) >= Library.metaVersion || existing == nil { continue }
             seen.insert(k)
             do {
-                let m = try await Library.cinemeta(title: it.title, year: it.year, series: it.kind == .episode, name: String(md5(k).prefix(12)))
+                let m = try await Library.cinemeta(title: it.title, year: it.year, series: it.kind == .episode, name: String(md5(k).prefix(12)),
+                                                     have: Library.have(items, show: it.showKey))
                 cache.meta.updateValue(m, forKey: k)
                 saveCache()
                 rebuild()

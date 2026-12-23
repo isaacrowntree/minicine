@@ -87,11 +87,14 @@ final class Remote {
             if catalogs[p.id] == nil, let d = try? Data(contentsOf: Remote.file(p.id)) { catalogs[p.id] = try? JSONDecoder().decode(Catalog.self, from: d) }
             guard let c = catalogs[p.id] else { continue }
             metas.merge(c.metas) { a, _ in a }
-            for r in c.items {
-                guard let name = Wire.safe(r.name), let url = Remote.url(peer: p.id, id: r.id, name: name) else { continue }
-                // Named the way it would be if it were here, so it lands in the same show and finds the same artwork.
-                let pretend = (Wire.safe(r.folder).map { Paths.documents.appending(path: $0) } ?? Paths.documents).appending(path: name)
-                var parsed = Parser.parse(pretend, roots: [Paths.documents])
+            // Named the way they would be if they were here, so they land in the same shows and find the same artwork.
+            let here: [(Record, URL, URL)] = c.items.compactMap { r in
+                guard let name = Wire.safe(r.name), let url = Remote.url(peer: p.id, id: r.id, name: name) else { return nil }
+                return (r, url, (Wire.safe(r.folder).map { Paths.documents.appending(path: $0) } ?? Paths.documents).appending(path: name))
+            }
+            let names = Parser.parseAll(here.map { ($0.2, $0.0.probe.duration) }, roots: [Paths.documents])
+            for ((r, url, _), parsed) in zip(here, names) {
+                var parsed = parsed
                 if parsed.kind == .movie && parsed.year == nil && r.probe.duration < 40 * 60 { parsed.kind = .video }
                 items.append(Item(id: "\(p.id):\(r.id)", url: url, title: parsed.title, year: parsed.year, season: parsed.season, episode: parsed.episode,
                                   kind: parsed.kind, probe: r.probe, size: r.size, added: Date(timeIntervalSince1970: r.mtime), resume: r.resume,

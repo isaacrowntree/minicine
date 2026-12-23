@@ -1,6 +1,7 @@
 using Minicine;
 
 // minicine-cli --dump-tracks [folder]   prints each file's tracks and what Minicine would pick (same output as `Minicine --dump-tracks` on macOS)
+// minicine-cli --check-names tests/names.txt   checks how file names are read (same file as `Minicine --check-names` on macOS)
 // minicine-cli --list [folder]          prints the library as Minicine groups it
 // minicine-cli --driver                 integration-test driver (JSON lines on stdin/stdout; tests/integration/PROTOCOL.md)
 // minicine-cli play pioneer one …        the minicine command (shipped on Windows as minicine.com; `minicine help` lists the commands)
@@ -22,6 +23,21 @@ switch (args.FirstOrDefault())
             Console.WriteLine($"   -> {char.ToLowerInvariant(c.Source.ToString()[0])}{c.Source.ToString()[1..]}: {c.Note}");
         }
         break;
+    case "--check-names":
+    {
+        // tests/names.txt: made-up files and how they must be read (the Mac's `Minicine --check-names` reads the same file).
+        var root = Path.GetFullPath("/library");
+        var cases = File.ReadAllLines(folder).Where(l => l.Trim().Length > 0 && !l.StartsWith('#')).Select(l => l.Split('\t')).ToList();
+        var files = cases.Select(c => (Path.Combine(root, c[0].Replace('/', Path.DirectorySeparatorChar)), double.Parse(c[1], System.Globalization.CultureInfo.InvariantCulture) * 60)).ToList();
+        var bad = 0;
+        foreach (var (c, p0) in cases.Zip(Parser.ParseAll(files, [root])))
+        {
+            var p = p0.Kind == Kind.Movie && p0.Year is null && double.Parse(c[1], System.Globalization.CultureInfo.InvariantCulture) < 40 ? p0 with { Kind = Kind.Video } : p0;
+            if (Parser.Describe(p) != c[2]) { bad++; Console.WriteLine($"FAIL {c[0]}\n  expected {c[2]}\n  got      {Parser.Describe(p)}"); }
+        }
+        Console.WriteLine(bad == 0 ? $"names: all {cases.Count} read as expected" : $"names: {bad} of {cases.Count} wrong");
+        return bad == 0 ? 0 : 1;
+    }
     case "--list":
         Environment.SetEnvironmentVariable("MINICINE_DIRS", folder);
         var lib = new Library();

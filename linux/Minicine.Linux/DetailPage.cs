@@ -497,7 +497,7 @@ sealed class DetailPage
     {
         var seasons = t.Episodes.Select(e => e.Season ?? 1).Distinct().ToList();
         var summary = seasons.Count > 1 ? $"{seasons.Count} seasons · {t.Episodes.Count} episodes"
-            : $"Season {seasons.FirstOrDefault(1)} · {Ui.Plural(t.Episodes.Count, "episode")}";
+            : $"{(seasons.FirstOrDefault(1) == 0 ? "Specials" : $"Season {seasons.FirstOrDefault(1)}")} · {Ui.Plural(t.Episodes.Count, "episode")}";
         var box = Ui.V(12);
         var head = Ui.H(12);
         head.Append(Ui.Label("Episodes", "episodes-title"));

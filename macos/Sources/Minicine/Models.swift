@@ -149,7 +149,7 @@ struct Item: Identifiable, Hashable, Sendable {
         if probe.channels >= 6 { b.append(probe.channels == 8 ? "7.1" : "5.1") }
         return b
     }
-    var epLabel: String { "S\(season ?? 1) · E\(episode ?? 0)" }
+    var epLabel: String { season == 0 ? "Special \(episode ?? 0)" : "S\(season ?? 1) · E\(episode ?? 0)" }
     var codecName: String {
         ["hevc": "HEVC", "h264": "H.264", "av1": "AV1", "vp9": "VP9", "mpeg4": "MPEG-4"][probe.codec] ?? probe.codec.uppercased()
     }
@@ -221,6 +221,8 @@ enum Parser {
     static let sxe = re(#"^(.*?)[\s\-]*\bS(\d{1,2})[\s.]?E(\d{1,3})\b"#, ci: true)
     static let nxn = re(#"^(.*?)[\s\-]*\b(\d{1,2})x(\d{2,3})\b"#)
     static let dashEp = re(#"^(.*?)\s+-\s+(?:E|Ep\.?\s?)?(\d{1,4})(?:v\d)?(?=\s|$|\[|\()"#, ci: true)
+    /// "Show EP01", "Show.Ep.12": a bare EP number with no dash (no "Episode": "Star Wars Episode 1 (1999)" is a film).
+    static let bareEp = re(#"^(.*?)[\s\-]*\bEP\.?\s?(\d{1,4})(?:v\d)?\b"#, ci: true)
     static let yearOnly = re(#"^(19|20)\d\d$"#)
     static let year = re(#"^(.*?)[\s(\[]+((?:19|20)\d\d)(?:[)\]\s]|$)"#)
     static let quality = re(#"\b(2160p|1080p|720p|576p|480p|4k|uhd|web[- ]?dl|webrip|web|bluray|blu-ray|bdrip|brrip|hdtv|dvdrip|remux|x264|x265|h264|h265|hevc|avc|10bit|8bit|hdr10\+?|hdr|dv|dolby|atmos|ddp?5\.1|aac|dts|truehd|proper|repack|extended|unrated|imax|amzn|nf|dsnp|hmax|atvp|multi|dual[- ]audio)\b"#, ci: true)
@@ -245,10 +247,13 @@ enum Parser {
         s = s.replacing(ws, with: " ")
 
         if let m = s.firstMatch(sxe) ?? s.firstMatch(nxn), let t = m[1], !t.trimmed.isEmpty {
-            return Parsed(title: clean(t), season: Int(m[2]!), episode: Int(m[3]!), kind: .episode)
+            return episode(t, season: Int(m[2]!), episode: Int(m[3]!))
         }
         if let m = s.firstMatch(dashEp), let t = m[1], !t.trimmed.isEmpty, let n = m[2], !n.matches(yearOnly) {
-            return Parsed(title: clean(t), season: 1, episode: Int(n), kind: .episode)
+            return episode(t, season: nil, episode: Int(n))
+        }
+        if let m = s.replacing(brackets, with: " ").firstMatch(bareEp), let t = m[1], !t.trimmed.isEmpty, let n = m[2], !n.matches(yearOnly) {
+            return episode(t, season: nil, episode: Int(n))
         }
         if let m = s.firstMatch(year), let t = m[1], !t.trimmed.isEmpty {
             return Parsed(title: clean(t), year: Int(m[2]!), kind: .movie)
@@ -259,6 +264,130 @@ enum Parser {
         }
         let c = clean(s)
         return Parsed(title: c.isEmpty ? raw : c, kind: .video)
+    }
+
+    /// "Show S3", "Show Season 3", "Show 3rd Season": the season is in the name.
+    static let titleSeason = re(#"^(.*?)\s+(?:S(\d{1,2})|Season\s?(\d{1,2})|(\d{1,2})(?:st|nd|rd|th)\s+Season)$"#, ci: true)
+    /// "Show OVA": Cinemeta (like TVDB) files OVAs and specials as season 0 of the show.
+    static let specialSuffix = re(#"\s+(?:OVAs?|OAVs?|OADs?|Specials?)$"#, ci: true)
+
+    /// An episode: the season named in the title ("S3", "OVA") is taken out of it, so the show groups and looks up under its
+    /// own name. `season` is nil when the file didn't say (an explicit S01E05 wins over "S3" in the title, but not over "OVA").
+    static func episode(_ rawTitle: String, season: Int?, episode: Int?) -> Parsed {
+        var t = clean(rawTitle), s = season
+        if let m = t.firstMatch(titleSeason), let base = m[1], !clean(base).isEmpty, let n = Int(m[2] ?? m[3] ?? m[4] ?? "") {
+            t = clean(base)
+            if s == nil { s = n }
+        }
+        if t.matches(specialSuffix) {
+            let base = clean(t.replacing(specialSuffix, with: ""))
+            if !base.isEmpty { t = base; s = 0 }
+        }
+        return Parsed(title: t, season: s ?? 1, episode: episode, kind: .episode)
+    }
+
+    // MARK: Folder-aware parsing
+
+    /// Folders of bonus material: what's in them is never an episode or a film.
+    static let extrasFolder = re(#"^(extras?|bonus( features| material)?|special features|featurettes?|behind the scenes|deleted scenes|interviews|trailers|menus?|picture drama|misc( extras)?|nc ?(op|ed)s?|creditless|samples?)$"#, ci: true)
+    /// "Season 2", "S02", "Series 2": a season folder.
+    static let seasonFolder = re(#"^(?:season|series|s)\s?(\d{1,2})\b"#, ci: true)
+    /// A word that's an episode number: "05", "E05", "Ep05", "#5", "05v2".
+    static let numberToken = re(#"^(?:e|ep|#)?(\d{1,3})(?:v\d)?$"#, ci: true)
+    private static let folderSeps = re(#"[\[\](){}._\-]+"#)
+    private static let nameSeps = re(#"[\[\](){}._]+"#)
+    static let trailingEpWord = re(#"\s+(?:e|ep|episode|#)$"#, ci: true)
+
+    /// A folder name as plain words ("[Misc.Extras]" → "misc extras").
+    static func folderWords(_ name: String) -> String {
+        name.replacing(folderSeps, with: " ").replacing(ws, with: " ").trimmed.lowercased()
+    }
+
+    /// A readable name for a clip or extra: the whole file name, brackets kept as words ("Show No Credits OP").
+    static func plainName(_ stem: String) -> String {
+        let s = stem.replacing(leadingGroups, with: "").replacing(nameSeps, with: " ").replacing(ws, with: " ").trimmed
+        return s.replacing(trailingJunk, with: "").trimmed.orNil ?? stem
+    }
+
+    /// The words of a file name that can tell siblings apart (brackets dropped: they hold checksums and tags).
+    static func words(_ stem: String) -> [String] {
+        var s = stem.replacing(leadingGroups, with: "").replacing(brackets, with: " ").replacing(parens, with: " ")
+        s = s.replacing(seps, with: " ")
+        return s.split(whereSeparator: { $0 == " " || $0 == "-" }).map(String.init)
+    }
+
+    /// Parses every video at once, so each file can be read in the light of its folder:
+    /// - files in an extras folder ("Extras", "[Picture.Drama]", "NCOP") are clips, never episodes or films;
+    /// - files in one folder whose names differ only by a number are episodes, whatever the number looks like
+    ///   ("Show 05", "Show #5", "Show E05 Title"); a name with nothing before the number takes the folder's;
+    /// - a "Season 2" folder sets the season;
+    /// - an "episode" far shorter than the rest of its show (a 2-minute short numbered like the real ones) is a clip.
+    /// `duration` is in seconds. Mirrors Parser.ParseAll in core/Minicine.Core and Parser.parseAll in android/core.
+    static func parseAll(_ files: [(url: URL, duration: Double)], roots: [URL]) -> [Parsed] {
+        let rootPaths = Set(roots.map { $0.standardizedFileURL.path })
+        var out = files.map { parse($0.url, roots: roots) }
+        var extra = Array(repeating: false, count: files.count)
+
+        // Ancestors below the library folder, nearest first.
+        func folders(_ url: URL) -> [URL] {
+            var r: [URL] = [], d = url.deletingLastPathComponent().standardizedFileURL
+            while !rootPaths.contains(d.path), d.path != "/", r.count < 8 { r.append(d); d = d.deletingLastPathComponent() }
+            return r
+        }
+        for (i, f) in files.enumerated() where folders(f.url).contains(where: { folderWords($0.lastPathComponent).matches(extrasFolder) }) {
+            out[i] = Parsed(title: plainName(f.url.deletingPathExtension().lastPathComponent), kind: .video)
+            extra[i] = true
+        }
+
+        // Siblings that differ only by a number.
+        var byFolder: [String: [Int]] = [:]
+        for (i, f) in files.enumerated() where !extra[i] && out[i].kind != .episode && out[i].year == nil {
+            byFolder[f.url.deletingLastPathComponent().standardizedFileURL.path, default: []].append(i)
+        }
+        for (folder, idx) in byFolder where idx.count >= 2 {
+            let w = idx.map { words(files[$0].url.deletingPathExtension().lastPathComponent) }
+            // Pattern (the words with one number blanked) → (file, number) for every file that fits it.
+            var patterns: [String: [(Int, Int)]] = [:]
+            for (k, ws) in w.enumerated() {
+                for (j, word) in ws.enumerated() {
+                    guard let m = word.firstMatch(numberToken), let n = Int(m[1]!) else { continue }
+                    var p = ws.map { $0.lowercased() }; p[j] = "#"
+                    patterns["\(j)|" + p.joined(separator: " "), default: []].append((k, n))
+                }
+            }
+            let dir = URL(fileURLWithPath: folder)
+            let seasonFromFolder = folderWords(dir.lastPathComponent).firstMatch(seasonFolder).flatMap { $0[1] }.flatMap { Int($0) }
+            let named = seasonFromFolder != nil ? dir.deletingLastPathComponent() : dir
+            var done = Set<Int>()
+            for (key, hits) in patterns.sorted(by: { $0.value.count > $1.value.count }) {
+                let fresh = hits.filter { !done.contains($0.0) }
+                guard fresh.count >= 2, Set(fresh.map(\.1)).count == fresh.count else { continue }
+                // Two files are enough for long videos; short ones need three (two "clip 1"/"clip 2" aren't a show).
+                guard fresh.count >= 3 || fresh.allSatisfy({ files[idx[$0.0]].duration >= 15 * 60 }) else { continue }
+                let j = Int(key.prefix { $0 != "|" })!
+                var title = clean(w[fresh[0].0][..<j].joined(separator: " ")).replacing(trailingEpWord, with: "").trimmed
+                if title.isEmpty {
+                    guard !rootPaths.contains(named.standardizedFileURL.path) else { continue }
+                    title = parseName(named.lastPathComponent).title
+                }
+                guard !title.isEmpty else { continue }
+                for (k, n) in fresh {
+                    out[idx[k]] = episode(title, season: seasonFromFolder, episode: n)
+                    done.insert(k)
+                }
+            }
+        }
+
+        // Shorts numbered like the episodes (a 2-minute "EP01" beside 24-minute ones) are clips.
+        var shows: [String: [Int]] = [:]
+        for i in out.indices where out[i].kind == .episode { shows["\(Item.normalize(out[i].title))|\(out[i].season ?? 1)", default: []].append(i) }
+        for (_, idx) in shows where idx.count >= 4 {
+            let d = idx.map { files[$0].duration }.sorted(), median = d[d.count / 2]
+            for i in idx where files[i].duration < median * 0.35 {
+                out[i] = Parsed(title: plainName(files[i].url.deletingPathExtension().lastPathComponent), kind: .video)
+            }
+        }
+        return out
     }
 
     /// Parses the filename; if that gives nothing useful, tries the release-named parent folder.

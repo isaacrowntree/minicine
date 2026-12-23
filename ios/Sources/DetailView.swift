@@ -11,7 +11,8 @@ struct DetailView: View {
 
     private var list: [Item] { title.files }
     private var here: [Item] { list.filter { $0.away == nil } }
-    private var seasons: [Int] { Array(Set(title.episodes.map { $0.season ?? 1 })).sorted() }
+    private var seasons: [Int] { Array(Set(title.episodes.map { $0.season ?? 1 })).sorted { Library.seasonOrder($0) < Library.seasonOrder($1) } }
+    private func seasonName(_ s: Int) -> String { s == 0 ? "Specials" : "Season \(s)" }
 
     var body: some View {
         let it = title.item, art = lib.wideArt(it, title.meta)
@@ -150,9 +151,9 @@ struct DetailView: View {
                 Spacer()
                 if seasons.count > 1 {
                     Menu {
-                        ForEach(seasons, id: \.self) { s in Button("Season \(s)") { withAnimation(.spring(duration: 0.35)) { season = s } } }
+                        ForEach(seasons, id: \.self) { s in Button(seasonName(s)) { withAnimation(.spring(duration: 0.35)) { season = s } } }
                     } label: {
-                        Label("Season \(current)", systemImage: "chevron.down").labelStyle(.titleAndIcon).font(.subheadline.weight(.medium))
+                        Label(seasonName(current), systemImage: "chevron.down").labelStyle(.titleAndIcon).font(.subheadline.weight(.medium))
                             .padding(.horizontal, 12).padding(.vertical, 6).background(.white.opacity(0.1), in: Capsule())
                     }
                     .foregroundStyle(.white)

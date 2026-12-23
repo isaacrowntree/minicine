@@ -104,9 +104,11 @@ class Library(val root: File, private val data: File, private val platform: Plat
     }
 
     private fun rebuild() = synchronized(this) {
-        val out = files.mapNotNull { f ->
-            val p = cache.probes[key(f)]?.takeIf { it.duration >= MIN_SECONDS } ?: return@mapNotNull null
-            var parsed = Parser.parse(f, root)
+        val playable = files.mapNotNull { f -> cache.probes[key(f)]?.takeIf { it.duration >= MIN_SECONDS }?.let { f to it } }
+        val names = Parser.parseAll(playable.map { it.first to it.second.duration }, root)
+        val out = playable.zip(names).map { (fp, parsed0) ->
+            val (f, p) = fp
+            var parsed = parsed0
             // No year and short: a clip, not a film.
             if (parsed.kind == Kind.MOVIE && parsed.year == null && p.duration < 40 * 60) parsed = parsed.copy(kind = Kind.VIDEO)
             val id = idFor(f)
@@ -139,7 +141,7 @@ class Library(val root: File, private val data: File, private val platform: Plat
             if (it.kind == Kind.VIDEO || !seen.add(it.metaKey)) continue
             val had = synchronized(this) { cache.meta.containsKey(it.metaKey) to cache.meta[it.metaKey] }
             if (had.first && (had.second == null || (had.second?.version ?: 0) >= META_VERSION)) continue
-            val m = try { Cinemeta.lookup(it.title, it.year, it.kind == Kind.EPISODE, md5(it.metaKey).take(12), artDir, platform) } catch (e: Exception) { continue }
+            val m = try { Cinemeta.lookup(it.title, it.year, it.kind == Kind.EPISODE, md5(it.metaKey).take(12), artDir, platform, have(items, it.showKey)) } catch (e: Exception) { continue }
             synchronized(this) { cache.meta[it.metaKey] = m }
             saveCache()
             rebuild()
@@ -268,7 +270,18 @@ class Library(val root: File, private val data: File, private val platform: Plat
     companion object {
         val videoExt = setOf("mkv", "mp4", "m4v", "mov", "avi", "webm", "ts", "m2ts", "wmv", "flv")
         const val MIN_SECONDS = 30.0
-        const val META_VERSION = 7
+        const val META_VERSION = 8
+
+        /** Specials (season 0) come after the seasons, so a show starts at S1 E1. */
+        fun seasonOrder(s: Int?) = if (s == 0) 1000 else s ?: 1
+
+        /** For a show's lookup: the highest episode number you have in each season. */
+        fun have(items: List<Item>, key: String?): Map<Int, Int> {
+            if (key == null) return emptyMap()
+            val out = mutableMapOf<Int, Int>()
+            for (it in items) if (it.showKey == key) out[it.season ?: 1] = maxOf(out[it.season ?: 1] ?: 0, it.episode ?: 0)
+            return out
+        }
 
         fun walk(root: File): List<File> = root.walkTopDown().maxDepth(7)
             .onEnter { !it.name.startsWith(".") || it == root }
@@ -285,7 +298,7 @@ class Library(val root: File, private val data: File, private val platform: Plat
                 else out += Title(it.id, if (it.kind == Kind.MOVIE) TitleType.MOVIE else TitleType.VIDEO, it.title, emptyList(), it, meta(it), it.added, it.lastPlayed)
             }
             for ((key, list) in shows) {
-                val eps = list.sortedWith(compareBy({ it.season ?: 0 }, { it.episode ?: 0 }))
+                val eps = list.sortedWith(compareBy({ seasonOrder(it.season) }, { it.episode ?: 0 }))
                 out += Title("show:$key", TitleType.SHOW, list[0].title, eps, nextEpisode(eps), meta(list[0]), eps.maxOf { it.added }, eps.mapNotNull { it.lastPlayed }.maxOrNull())
             }
             return out
@@ -322,14 +335,24 @@ object Cinemeta {
     private fun JsonObject.objects(k: String) = (this[k] as? JsonArray)?.mapNotNull { it as? JsonObject }
     private fun JsonObject.int(k: String) = (this[k] as? JsonPrimitive)?.let { it.intOrNull ?: it.contentOrNull?.toIntOrNull() }
 
-    fun lookup(title: String, year: Int?, series: Boolean, name: String, artDir: File, platform: Platform): Meta? {
+    /** `have`: for a show, the highest episode number you have in each season. A search result whose episode list stops
+     *  short of them (the OVA when you have the series, say) gives way to the next likely one. */
+    fun lookup(title: String, year: Int?, series: Boolean, name: String, artDir: File, platform: Platform, have: Map<Int, Int> = emptyMap()): Meta? {
         val type = if (series) "series" else "movie"
         val q = URLEncoder.encode(title, "UTF-8").replace("+", "%20")
         val results = obj("https://v3-cinemeta.strem.io/catalog/$type/top/search=$q.json").objects("metas") ?: emptyList()
-        val idx = chooseMatch(results.map { (it.str("name") ?: "") to it.str("releaseInfo")?.take(4)?.toIntOrNull() }, title, year, series) ?: return null
-        val pick = results[idx]
-        val imdb = pick.str("imdb_id") ?: pick.str("id") ?: return null
-        val d = obj("https://v3-cinemeta.strem.io/meta/$type/$imdb.json")["meta"] as? JsonObject ?: pick
+        val ranked = rankMatches(results.map { (it.str("name") ?: "") to it.str("releaseInfo")?.take(4)?.toIntOrNull() }, title, year, series)
+        val needed = have.filterKeys { it > 0 }
+        var foundId: String? = null
+        var found: JsonObject? = null
+        for ((n, i) in ranked.take(if (series && needed.isNotEmpty()) 3 else 1).withIndex()) {
+            val cid = results[i].str("imdb_id") ?: results[i].str("id") ?: continue
+            val dd = obj("https://v3-cinemeta.strem.io/meta/$type/$cid.json")["meta"] as? JsonObject ?: results[i]
+            if (n == 0 || foundId == null) { foundId = cid; found = dd }
+            if (needed.isEmpty() || covers(dd, needed)) { foundId = cid; found = dd; break }
+        }
+        val imdb = foundId ?: return null
+        val d = found ?: return null
         fun text(k: String) = d.str(k)?.let(::htmlText)?.trim()?.ifEmpty { null }
         fun image(kind: String, file: String): String? {
             val dest = File(artDir, file)
@@ -342,7 +365,7 @@ object Cinemeta {
         val episodes = if (series) d.objects("videos")?.mapNotNull { v ->
             val s = v.int("season") ?: return@mapNotNull null
             val e = v.int("episode") ?: v.int("number") ?: return@mapNotNull null
-            if (s <= 0) return@mapNotNull null
+            if (s < 0) return@mapNotNull null
             EpisodeMeta(s, e, htmlText(v.str("name") ?: v.str("title") ?: "").trim(),
                 (v.str("overview") ?: v.str("description"))?.let(::htmlText)?.trim()?.ifEmpty { null }, v.str("thumbnail"),
                 v.str("firstAired") ?: v.str("released"), (v["rating"] as? JsonPrimitive)?.let { it.doubleOrNull ?: it.contentOrNull?.toDoubleOrNull() })
@@ -371,15 +394,38 @@ object Cinemeta {
     }
 
     /** Which search result (if any) is really this title. Mirrors Library.chooseMatch in LibraryCore.swift. */
-    fun chooseMatch(results: List<Pair<String, Int?>>, title: String, year: Int?, series: Boolean): Int? {
-        if (results.isEmpty()) return null
-        if (year != null) return results.indexOfFirst { r -> r.second?.let { Math.abs(it - year) <= 1 } ?: false }.takeIf { it >= 0 }
-        if (series) return 0
-        val want = Item.normalize(title).split(" ").toSet()
-        return results.indexOfFirst { r ->
-            val got = Item.normalize(r.first).split(" ").toSet()
-            want.intersect(got).size.toDouble() / maxOf(1, want.union(got).size) > 0.6
-        }.takeIf { it >= 0 }
+    fun chooseMatch(results: List<Pair<String, Int?>>, title: String, year: Int?, series: Boolean): Int? =
+        rankMatches(results, title, year, series).firstOrNull()
+
+    /** Words that make a search result a different release of the same story: "Kiss x Sis OVA", "… The Movie". */
+    private val otherRelease = setOf("ova", "ovas", "oav", "oad", "ona", "movie", "film", "special", "specials", "recap", "gekijouban")
+
+    /** The search results that could be this title, likeliest first. Mirrors rankMatches in LibraryCore.swift. */
+    fun rankMatches(results: List<Pair<String, Int?>>, title: String, year: Int?, series: Boolean): List<Int> {
+        fun words(s: String) = Item.normalize(s).split(" ").filter { it.isNotEmpty() }.toSet()
+        val want = words(title)
+        val wantName = Item.normalize(title)
+        fun similarity(i: Int): Double { val got = words(results[i].first); return want.intersect(got).size.toDouble() / maxOf(1, want.union(got).size) }
+        var idx = results.indices.toList()
+        if (year != null) idx = idx.filter { i -> results[i].second?.let { Math.abs(it - year) <= 1 } ?: false }
+        else if (!series) idx = idx.filter { similarity(it) > 0.6 }
+        fun score(i: Int): Double {
+            val got = words(results[i].first)
+            val mismatch = ((got - want) + (want - got)).intersect(otherRelease).size
+            return (if (Item.normalize(results[i].first) == wantName) 2.0 else 0.0) - mismatch - 0.01 * i
+        }
+        return idx.sortedByDescending { score(it) }
+    }
+
+    /** Whether a show's Cinemeta entry has the episodes you have (season → highest episode number). */
+    private fun covers(detail: JsonObject, have: Map<Int, Int>): Boolean {
+        val top = mutableMapOf<Int, Int>()
+        for (v in detail.objects("videos") ?: emptyList()) {
+            val s = v.int("season") ?: continue
+            val e = v.int("episode") ?: v.int("number") ?: continue
+            top[s] = maxOf(top[s] ?: 0, e)
+        }
+        return have.all { (s, e) -> (top[s] ?: 0) >= e }
     }
 
     private val entity = Regex("&#(x?)([0-9a-fA-F]+);")

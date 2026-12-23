@@ -1,0 +1,47 @@
+# How file names are read. Each line: path under the library folder, length in minutes, expected reading.
+# Checked by `Minicine --check-names`, `minicine-cli --check-names` and the Kotlin core tests (all must agree).
+# Names are invented; they copy the shapes of real release names.
+
+# Plain shapes
+Show.Name.S02E10.1080p.WEB.x265.mkv	45	episode: Show Name S2E10
+[Group] Show Name - 05 [1080p].mkv	24	episode: Show Name S1E5
+Movie.Title.2025.2160p.WEB.x265.mkv	110	movie: Movie Title (2025)
+IMG_1234.mov	1	video: IMG 1234
+
+# "EP01" with no dash; "EP" inside brackets is a tag, not an episode
+[site.net].The.Show.Of.Things.EP01-24.[ENG]/[site.net].The.Show.Of.Things.EP01.[ENG.SUBS].avi	24	episode: The Show Of Things S1E1
+[site.net].The.Show.Of.Things.EP01-24.[ENG]/[site.net].The.Show.Of.Things.EP02.[ENG.SUBS].avi	24	episode: The Show Of Things S1E2
+[site.net].The.Show.Of.Things.EP01-24.[ENG]/[site.net].The.Show.Of.Things.EP03.[ENG.SUBS].avi	24	episode: The Show Of Things S1E3
+[site.net].The.Show.Of.Things.EP01-24.[ENG]/[site.net].The.Show.Of.Things.EP04.[ENG.SUBS].avi	23	episode: The Show Of Things S1E4
+# A short numbered like the episodes is a clip
+[site.net].The.Show.Of.Things.EP01-24.[ENG]/[site.net].The.Show.Of.Things.EP05.[Picture.Drama].avi	2	video: The Show Of Things EP05 Picture Drama
+# Extras folders hold clips, named in full
+[site.net].The.Show.Of.Things.EP01-24.[ENG]/[Misc.Extras]/[site.net].The.Show.Of.Things.[No.Credits.ED.EP05].avi	2	video: The Show Of Things No Credits ED EP05
+[Judas] Sister Show S1/Extras/[Judas] Sister Show - NCOP01.mkv	2	video: Sister Show - NCOP01
+
+# The season in the title
+[SubsPlease] Long Saga S3 - 01 (1080p) [C3A7F258].mkv	24	episode: Long Saga S3E1
+[SubsPlease] Long Saga Season 2 - 07 (1080p) [C3A7F258].mkv	24	episode: Long Saga S2E7
+[Group] Other Saga 2nd Season - 03 [1080p].mkv	24	episode: Other Saga S2E3
+# OVAs are season 0 of the show (as on Cinemeta); an explicit S01 inside an OVA release still means the OVA
+[Judas] Sister Show OVA/[Judas] Sister Show OVA - S01E03.mkv	25	episode: Sister Show S0E3
+[Group] Sister Show OVA - 02 [1080p].mkv	25	episode: Sister Show S0E2
+# "Special" as part of a name is not a special
+[Group] Special Agent Club - 04 [720p].mkv	24	episode: Special Agent Club S1E4
+
+# Siblings that differ only by a number are episodes, whatever the number looks like
+Hand Drawn Tales/Hand Drawn Tales 01 Ink.mkv	22	episode: Hand Drawn Tales S1E1
+Hand Drawn Tales/Hand Drawn Tales 02 Ink.mkv	22	episode: Hand Drawn Tales S1E2
+Hand Drawn Tales/Hand Drawn Tales 03 Ink.mkv	22	episode: Hand Drawn Tales S1E3
+# Nothing before the number: the folder names the show; a "Season 2" folder sets the season
+Quiet Harbour/Season 2/01.mkv	44	episode: Quiet Harbour S2E1
+Quiet Harbour/Season 2/02.mkv	44	episode: Quiet Harbour S2E2
+# Two long ones are enough
+Night Train (Complete)/Night Train #1.mkv	50	episode: Night Train S1E1
+Night Train (Complete)/Night Train #2.mkv	50	episode: Night Train S1E2
+# Two short clips are not a show
+Phone/clip 1.mp4	1	video: clip 1
+Phone/clip 2.mp4	1	video: clip 2
+# Films with years stay films
+Saga Films/Saga Film 1 (2001).mkv	120	movie: Saga Film 1 (2001)
+Saga Films/Saga Film 2 (2003).mkv	120	movie: Saga Film 2 (2003)

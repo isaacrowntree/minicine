@@ -11,6 +11,8 @@ public class ParserTests
     [InlineData("[Group] Long Show Name with Words - 12 [1080p WEBRip HEVC][MultiSub]", "Long Show Name with Words", 1, 12)]
     [InlineData("Show.Name.S02E10.1080p.WEB.x265", "Show Name", 2, 10)]
     [InlineData("Show Name 1x05", "Show Name", 1, 5)]
+    [InlineData("[site.net].The.Show.Of.Things.EP07.[ENG.SUBS].[TAG]", "The Show Of Things", 1, 7)]
+    [InlineData("Show Name Ep 12", "Show Name", 1, 12)]
     public void Episodes(string name, string title, int season, int episode)
     {
         var p = Parser.ParseName(name);
@@ -52,6 +54,9 @@ public class ParserTests
         var p = Parser.Parse(Path.Combine(root, "Film Name (2024) [2160p] [WEB]", "abc123.mkv"), [root]);
         Assert.Equal(("Film Name", 2024, Kind.Movie), (p.Title, p.Year, p.Kind));
     }
+
+    [Fact]
+    public void EpInsideBracketsIsNotAnEpisode() => Assert.NotEqual(Kind.Episode, Parser.ParseName("[site.net].The.Show.[No.Credits.ED.EP05]").Kind);
 
     [Fact]
     public void YearLikeEpisodeNumberIsNotAnEpisode() => Assert.NotEqual(Kind.Episode, Parser.ParseName("Show - 2024").Kind);

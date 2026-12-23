@@ -61,7 +61,9 @@ struct ContentView: View {
     @State private var zoomCell: Cell?
     @State private var detailHeroVisible = true
     @State private var detailOpacity = 1.0
-    @State private var scrollY: CGFloat = 0
+    @State private var scroll = ScrollOffset()   // per-frame; read only by ScrollLinked layers
+    @State private var pastHero = false           // these two change only when a threshold is crossed
+    @State private var heroAway = false
     @State private var heroIndex = 0
     @State private var hoverFocus = false
     @State private var demoPointer: CGPoint?
@@ -91,7 +93,7 @@ struct ContentView: View {
                     pageTint.frame(height: heroH)
                     LinearGradient(colors: [pageTint, Color.bg], startPoint: .top, endPoint: .bottom).frame(height: 520)
                 }
-                .offset(y: -max(0, scrollY))
+                .modifier(ScrollLinked(scroll: scroll) { v, y in v.offset(y: -y) })
                 .animation(Motion.gentle, value: heroTitle?.id)
             }
             .clipped()
@@ -100,14 +102,19 @@ struct ContentView: View {
                 BackdropView().transition(.opacity)
             }
             ScrollViewReader { proxy in
-                MaybeScroll(axis: .vertical, onOffset: { scrollY = $0 }) {
+                MaybeScroll(axis: .vertical, onOffset: { y in
+                    scroll.y = y
+                    let past = y > max(40, min(size.height * 0.72, size.width * 0.52) - 150), away = y > heroH * 0.6
+                    if past != pastHero { pastHero = past }
+                    if away != heroAway { heroAway = away }
+                }) {
                     VStack(alignment: .leading, spacing: 0) {
                         Group {
                             if !lib.loaded && built.rows.isEmpty && query.isEmpty {
                                 SkeletonHome(width: size.width, heroHeight: heroH, pad: pad, cardW: cardW, gap: gap)
                                     .transition(.opacity)
                             } else if !built.featured.isEmpty {
-                                HeroView(titles: built.featured, index: $heroIndex, pad: pad, height: heroH, scrollY: scrollY,
+                                HeroView(titles: built.featured, index: $heroIndex, pad: pad, height: heroH, scroll: scroll, away: heroAway,
                                          pageTint: pageTint, paused: detail != nil || lib.player.isActive,
                                          play: { lib.play($0.item) }, info: { open($0, from: nil) })
                             } else {
@@ -116,7 +123,7 @@ struct ContentView: View {
                         }
                         .id("top")
                         if built.rows.isEmpty && (lib.loaded || !query.isEmpty) { emptyState }
-                        VStack(alignment: .leading, spacing: 0) {
+                        LazyVStack(alignment: .leading, spacing: 0) {   // lazy: only rows on screen are built
                             ForEach(built.rows) { row in rowView(row) }
                         }
                         .padding(.top, built.featured.isEmpty ? 0 : -60)
@@ -298,7 +305,7 @@ struct ContentView: View {
             }
             if row.strip {
                 RowStrip(height: cardW * 9 / 16 + 50, pad: pad) {
-                    HStack(spacing: gap) {
+                    LazyHStack(spacing: gap) {
                         ForEach(Array(row.titles.enumerated()), id: \.element.id) { c, t in
                             card(t, Cell(r: row.index, c: c), width: cardW)
                         }
@@ -464,7 +471,7 @@ struct ContentView: View {
         }
     }
 
-    private var scrolledPastHero: Bool { scrollY > max(40, min(size.height * 0.72, size.width * 0.52) - 150) || tab != .home || !query.isEmpty }
+    private var scrolledPastHero: Bool { pastHero || tab != .home || !query.isEmpty }
 
     /// Opens the detail panel. From a card, the card's artwork flies up into the panel's banner.
     private func open(_ t: Title, from cell: Cell?) {
@@ -1045,7 +1052,7 @@ struct DetailView: View {
     private var episodes: some View {
         let seasons = Set(title.episodes.compactMap(\.season))
         let summary = seasons.count > 1 ? "\(seasons.count) seasons · \(title.episodes.count) episodes"
-            : "Season \(seasons.first ?? 1) · \(title.episodes.count) episode\(title.episodes.count == 1 ? "" : "s")"
+            : "\(seasons.first == 0 ? "Specials" : "Season \(seasons.first ?? 1)") · \(title.episodes.count) episode\(title.episodes.count == 1 ? "" : "s")"
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text("Episodes").font(.system(size: 20, weight: .semibold))

@@ -1,3 +1,4 @@
 .fixtures/
 .*-picks.txt
 *.diff
+.*-names.txt

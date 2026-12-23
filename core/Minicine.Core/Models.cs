@@ -155,7 +155,7 @@ public sealed class Item
             return b;
         }
     }
-    public string EpLabel => $"S{Season ?? 1} · E{Episode ?? 0}";
+    public string EpLabel => Season == 0 ? $"Special {Episode ?? 0}" : $"S{Season ?? 1} · E{Episode ?? 0}";
     public string CodecName => Probe.Codec switch { "hevc" => "HEVC", "h264" => "H.264", "av1" => "AV1", "vp9" => "VP9", "mpeg4" => "MPEG-4", var c => c.ToUpperInvariant() };
     public string VideoLine => string.Join(" · ", new[] { Res == "4K" ? "4K" : $"{Probe.Height}p", Probe.Hdr == "DV" ? "Dolby Vision" : Probe.Hdr, $"{Probe.BitDepth}-bit {CodecName}" }.Where(s => s.Length > 0));
 }

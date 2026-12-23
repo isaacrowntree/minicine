@@ -8,6 +8,8 @@ struct MinicineApp: App {
     init() {
         MinicineCommand.runIfAsked()   // `minicine play …`: answers and exits, no window
         Diagnostics.dumpTracksIfAsked()
+        Diagnostics.dumpNamesIfAsked()
+        Diagnostics.checkNamesIfAsked()
         DetailRenderer.runIfAsked()
         DetailRenderer.renderHomeIfAsked()
         DetailRenderer.renderOnboardingIfAsked()

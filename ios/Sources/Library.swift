@@ -92,9 +92,10 @@ final class Library: TransferHost {
             if let p = await MPVProbe.probe(f.url) { cache.probes[Library.key(f)] = p }
         }
         var out: [Item] = []
-        for f in files {
-            guard let p = cache.probes[Library.key(f)], p.duration >= Library.minSeconds else { continue }
-            var parsed = Parser.parse(f.url, roots: [Paths.documents])
+        let playable = files.compactMap { f in cache.probes[Library.key(f)].flatMap { $0.duration >= Library.minSeconds ? (f, $0) : nil } }
+        let names = Parser.parseAll(playable.map { ($0.0.url, $0.1.duration) }, roots: [Paths.documents])
+        for ((f, p), parsed) in zip(playable, names) {
+            var parsed = parsed
             if parsed.kind == .movie && parsed.year == nil && p.duration < 40 * 60 { parsed.kind = .video }
             let id = Library.id(for: Paths.rel(f.url))
             out.append(Item(id: id, url: f.url, title: parsed.title, year: parsed.year, season: parsed.season, episode: parsed.episode,
@@ -140,7 +141,8 @@ final class Library: TransferHost {
             if seen.contains(k) { continue }
             if let existing = cache.meta[k], (existing?.version ?? 0) >= Library.metaVersion || existing == nil { continue }
             seen.insert(k)
-            guard let m = try? await Library.cinemeta(title: it.title, year: it.year, series: it.kind == .episode, name: String(md5(k).prefix(12))) else { continue }
+            guard let m = try? await Library.cinemeta(title: it.title, year: it.year, series: it.kind == .episode, name: String(md5(k).prefix(12)),
+                                                              have: Library.have(items, show: it.showKey)) else { continue }
             cache.meta.updateValue(m, forKey: k)
             saveCache()
             rebuild()

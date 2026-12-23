@@ -70,7 +70,7 @@ extension Library {
         }
         for key in order {
             var s = shows[key]!
-            s.episodes.sort { ($0.season ?? 0, $0.episode ?? 0) < ($1.season ?? 0, $1.episode ?? 0) }
+            s.episodes.sort { (seasonOrder($0.season), $0.episode ?? 0) < (seasonOrder($1.season), $1.episode ?? 0) }
             s.added = s.episodes.map(\.added).max() ?? s.added
             s.played = s.episodes.compactMap(\.lastPlayed).max()
             s.item = Library.nextEpisode(s.episodes)
@@ -78,6 +78,17 @@ extension Library {
         }
         return out
     }
+
+    /// For a show's lookup: the highest episode number you have in each season.
+    nonisolated static func have(_ items: [Item], show key: String?) -> [Int: Int] {
+        guard let key else { return [:] }
+        var out: [Int: Int] = [:]
+        for it in items where it.showKey == key { let s = it.season ?? 1; out[s] = max(out[s] ?? 0, it.episode ?? 0) }
+        return out
+    }
+
+    /// Specials (season 0) come after the seasons, so a show starts at S1 E1.
+    nonisolated static func seasonOrder(_ s: Int?) -> Int { s == 0 ? 1000 : s ?? 1 }
 
     nonisolated static func nextEpisode(_ eps: [Item]) -> Item {
         // Follow the episode played last: resume it if it's unfinished, else the next unwatched one after it. (Taking the
@@ -93,18 +104,28 @@ extension Library {
         return eps.first { !$0.watched } ?? eps[0]
     }
 
-    nonisolated static let metaVersion = 7
+    nonisolated static let metaVersion = 8
 
-    nonisolated static func cinemeta(title: String, year: Int?, series: Bool, name: String) async throws -> Meta? {
+    /// `have`: for a show, the highest episode number you have in each season. A search result whose episode list stops
+    /// short of them (the OVA when you have the series, say) gives way to the next likely one.
+    nonisolated static func cinemeta(title: String, year: Int?, series: Bool, name: String, have: [Int: Int] = [:]) async throws -> Meta? {
         let type = series ? "series" : "movie"
         let q = title.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? title
         let search = try await json("https://v3-cinemeta.strem.io/catalog/\(type)/top/search=\(q).json")
         let results = search["metas"] as? [[String: Any]] ?? []
         let candidates = results.map { r in (r["name"] as? String ?? "", Int((r["releaseInfo"] as? String ?? "").prefix(4))) }
-        guard let idx = chooseMatch(candidates, title: title, year: year, series: series) else { return nil }
-        let pick: [String: Any]? = results[idx]
-        guard let imdb = pick?["imdb_id"] as? String ?? pick?["id"] as? String else { return nil }
-        let detail = (try await json("https://v3-cinemeta.strem.io/meta/\(type)/\(imdb).json"))["meta"] as? [String: Any] ?? pick ?? [:]
+        let ranked = rankMatches(candidates, title: title, year: year, series: series)
+        guard !ranked.isEmpty else { return nil }
+        func id(_ i: Int) -> String? { results[i]["imdb_id"] as? String ?? results[i]["id"] as? String }
+        var imdb: String?, detail: [String: Any] = [:]
+        let needed = have.filter { $0.key > 0 }
+        for (n, i) in ranked.prefix(series && !needed.isEmpty ? 3 : 1).enumerated() {
+            guard let cid = id(i) else { continue }
+            let d = (try await json("https://v3-cinemeta.strem.io/meta/\(type)/\(cid).json"))["meta"] as? [String: Any] ?? results[i]
+            if n == 0 || imdb == nil { imdb = cid; detail = d }
+            if needed.isEmpty || covers(d, needed) { imdb = cid; detail = d; break }
+        }
+        guard let imdb else { return nil }
         var m = Meta()
         m.imdbID = imdb
         m.tmdbTitle = (detail["name"] as? String).map(htmlText)
@@ -128,7 +149,7 @@ extension Library {
         func int(_ v: Any?) -> Int? { (v as? Int) ?? Int(v as? String ?? "") }
         if series, let videos = detail["videos"] as? [[String: Any]] {
             m.episodes = videos.compactMap { v in
-                guard let s = int(v["season"]), let e = int(v["episode"] ?? v["number"]), s > 0 else { return nil }
+                guard let s = int(v["season"]), let e = int(v["episode"] ?? v["number"]), s >= 0 else { return nil }
                 let name = htmlText(v["name"] as? String ?? v["title"] as? String ?? "").trimmed
                 let ov = (v["overview"] as? String ?? v["description"] as? String).map(htmlText)?.trimmed
                 return EpisodeMeta(season: s, episode: e, name: name, overview: ov?.isEmpty == false ? ov : nil,
@@ -143,18 +164,45 @@ extension Library {
         return m
     }
 
-    /// Which search result (if any) is really this title. With a year, the year must match (±1). Without one, a film's
-    /// name must mostly match; a show takes the first result, because Cinemeta also searches alternate titles.
-    /// Mirrors Library.ChooseMatch in core/Minicine.Core.
+    /// Which search result (if any) is really this title. Mirrors Library.ChooseMatch in core/Minicine.Core.
     nonisolated static func chooseMatch(_ results: [(String, Int?)], title: String, year: Int?, series: Bool) -> Int? {
-        guard !results.isEmpty else { return nil }
-        if let y = year { return results.firstIndex { r in r.1.map { abs($0 - y) <= 1 } ?? false } }
-        if series { return 0 }
-        let want = Set(Item.normalize(title).split(separator: " ").map(String.init))
-        return results.firstIndex { r in
-            let got = Set(Item.normalize(r.0).split(separator: " ").map(String.init))
-            return Double(want.intersection(got).count) / Double(max(1, want.union(got).count)) > 0.6
+        rankMatches(results, title: title, year: year, series: series).first
+    }
+
+    /// Words that make a search result a different release of the same story: "Kiss x Sis OVA", "… The Movie".
+    nonisolated static let otherRelease: Set<String> = ["ova", "ovas", "oav", "oad", "ona", "movie", "film", "special", "specials", "recap", "gekijouban"]
+
+    /// The search results that could be this title, likeliest first. With a year, the year must match (±1). Without one,
+    /// a film's name must mostly match; a show keeps every result, because Cinemeta also searches alternate titles
+    /// ("Shingeki no Kyojin" finds "Attack on Titan"). Then: an exact name first, and a result that is (or isn't) an
+    /// OVA / film / special when the title isn't (or is) goes last; otherwise Cinemeta's order.
+    nonisolated static func rankMatches(_ results: [(String, Int?)], title: String, year: Int?, series: Bool) -> [Int] {
+        func words(_ s: String) -> Set<String> { Set(Item.normalize(s).split(separator: " ").map(String.init)) }
+        let want = words(title), wantName = Item.normalize(title)
+        func similarity(_ i: Int) -> Double {
+            let got = words(results[i].0)
+            return Double(want.intersection(got).count) / Double(max(1, want.union(got).count))
         }
+        var idx = Array(results.indices)
+        if let y = year { idx = idx.filter { results[$0].1.map { abs($0 - y) <= 1 } ?? false } }
+        else if !series { idx = idx.filter { similarity($0) > 0.6 } }
+        func score(_ i: Int) -> Double {
+            let got = words(results[i].0)
+            let mismatch = got.symmetricDifference(want).intersection(otherRelease).count
+            return (Item.normalize(results[i].0) == wantName ? 2 : 0) - Double(mismatch) - 0.01 * Double(i)
+        }
+        return idx.sorted { score($0) > score($1) }
+    }
+
+    /// Whether a show's Cinemeta entry has the episodes you have (season → highest episode number).
+    nonisolated static func covers(_ detail: [String: Any], _ have: [Int: Int]) -> Bool {
+        func int(_ v: Any?) -> Int? { (v as? Int) ?? Int(v as? String ?? "") }
+        var top: [Int: Int] = [:]
+        for v in detail["videos"] as? [[String: Any]] ?? [] {
+            guard let s = int(v["season"]), let e = int(v["episode"] ?? v["number"]) else { continue }
+            top[s] = max(top[s] ?? 0, e)
+        }
+        return have.allSatisfy { (top[$0.key] ?? 0) >= $0.value }
     }
 
     /// Cinemeta text sometimes arrives HTML-escaped ("O&apos;Dea"). Mirrors Util.Text in core/Minicine.Core.

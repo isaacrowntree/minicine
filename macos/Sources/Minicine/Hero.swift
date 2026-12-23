@@ -9,7 +9,9 @@ struct HeroView: View {
     @Binding var index: Int
     let pad: CGFloat
     let height: CGFloat
-    let scrollY: CGFloat
+    /// The page's scroll offset. Read only inside `ScrollLinked`, so scrolling redraws those few layers and never this body.
+    let scroll: ScrollOffset
+    let away: Bool          // scrolled more than 60% past the banner
     let pageTint: Color
     let paused: Bool
     let play: (Title) -> Void
@@ -27,7 +29,6 @@ struct HeroView: View {
     private var title: Title { titles[min(index, titles.count - 1)] }
 
     var body: some View {
-        let y = max(0, scrollY)
         ZStack(alignment: .bottomLeading) {
             // Backdrop: cross-fades between titles, drifts, and lags behind the scroll.
             ZStack {
@@ -54,8 +55,9 @@ struct HeroView: View {
                 }
             }
             .frame(height: height).frame(maxWidth: .infinity).clipped()
-            .offset(y: reduceMotion ? 0 : y * 0.45)
-            .overlay(Color.black.opacity(min(0.55, Double(y / height) * 0.8)))
+            .modifier(ScrollLinked(scroll: scroll) { v, y in
+                v.offset(y: reduceMotion ? 0 : y * 0.45).overlay(Color.black.opacity(min(0.55, Double(y / height) * 0.8)))
+            })
 
             LinearGradient(stops: [.init(color: pageTint.opacity(0.94), location: 0), .init(color: pageTint.opacity(0.55), location: 0.38),
                                    .init(color: .clear, location: 0.68)], startPoint: .leading, endPoint: .trailing)
@@ -105,8 +107,9 @@ struct HeroView: View {
             }
             .padding(.leading, pad).padding(.trailing, pad)
             .padding(.bottom, 100)
-            .offset(y: reduceMotion ? 0 : y * 0.18)
-            .opacity(1 - min(1, Double(y / (height * 0.7))))
+            .modifier(ScrollLinked(scroll: scroll) { v, y in
+                v.offset(y: reduceMotion ? 0 : y * 0.18).opacity(1 - min(1, Double(y / (height * 0.7))))
+            })
         }
         .frame(height: height)
         .clipped()
@@ -121,7 +124,7 @@ struct HeroView: View {
             trailerMuted = true
             trailerID = id
         }
-        .onChange(of: scrollY > height * 0.6) { _, away in if away { endTrailer(advance: false) } }
+        .onChange(of: away) { _, away in if away { endTrailer(advance: false) } }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in appActive = false }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in appActive = true }
         .task(id: titles.map(\.id) + [paused ? "paused" : "live"]) {   // restarts (a full 8 s) after the details close
@@ -136,7 +139,7 @@ struct HeroView: View {
     }
 
     private var trailerAllowed: Bool {
-        bannerTrailers && !paused && !isStatic && !reduceMotion && appActive && scrollY < height * 0.6
+        bannerTrailers && !paused && !isStatic && !reduceMotion && appActive && !away
     }
 
     private func endTrailer(advance: Bool) {
@@ -168,6 +171,18 @@ struct HeroView: View {
 // MARK: - Row strip
 
 /// A horizontal row: edges fade when there's more to scroll, and chevrons appear on hover.
+/// The page's vertical scroll offset, observed only by the layers that move with it (`ScrollLinked`), so a scroll frame
+/// doesn't re-evaluate the home screen and every card on it.
+@Observable final class ScrollOffset { var y: CGFloat = 0 }
+
+/// Applies a scroll-dependent effect; only this modifier re-renders as the page scrolls. `y` is never negative.
+struct ScrollLinked<Out: View>: ViewModifier {
+    let scroll: ScrollOffset
+    let effect: (AnyView, CGFloat) -> Out
+    init(scroll: ScrollOffset, _ effect: @escaping (AnyView, CGFloat) -> Out) { self.scroll = scroll; self.effect = effect }
+    func body(content: Content) -> some View { effect(AnyView(content), max(0, scroll.y)) }
+}
+
 struct RowStrip<Content: View>: View {
     let height: CGFloat
     let pad: CGFloat

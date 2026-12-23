@@ -471,7 +471,7 @@ sealed class DetailView : Grid
         var t = Title;
         var seasons = t.Episodes.Where(e => e.Season is not null).Select(e => e.Season!.Value).Distinct().ToList();
         var summary = seasons.Count > 1 ? $"{seasons.Count} seasons · {Ui.Plural(t.Episodes.Count, "episode")}"
-            : $"Season {(seasons.Count == 1 ? seasons[0] : 1)} · {Ui.Plural(t.Episodes.Count, "episode")}";
+            : $"{(seasons.Count == 1 && seasons[0] == 0 ? "Specials" : $"Season {(seasons.Count == 1 ? seasons[0] : 1)}")} · {Ui.Plural(t.Episodes.Count, "episode")}";
         var p = new StackPanel { Margin = new Thickness(0, 30, 0, 0) };
         var head = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 12) };
         head.Children.Add(Ui.Text("Episodes", 20, FontWeights.SemiBold));

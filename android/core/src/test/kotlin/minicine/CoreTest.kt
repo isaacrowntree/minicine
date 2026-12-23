@@ -14,8 +14,28 @@ class CoreTest {
         assertEquals(Parsed("Dual Opus Show", season = 1, episode = 1, kind = Kind.EPISODE), p("[GroupB] Dual Opus Show - S01E01"))
         assertEquals(Parsed("English Film", year = 1994, kind = Kind.MOVIE), p("English Film (1994) 1080p"))
         assertEquals(Parsed("Blade Runner", year = 1982, kind = Kind.MOVIE), p("Blade.Runner.1982.2160p.UHD.BluRay.x265"))
+        assertEquals(Parsed("The Show Of Things", season = 1, episode = 7, kind = Kind.EPISODE), p("[site.net].The.Show.Of.Things.EP07.[ENG.SUBS].[TAG]"))
         assertEquals(Kind.VIDEO, p("IMG_1234").kind)
         assertEquals(Parsed("Film Title", kind = Kind.MOVIE), p("Film Title 1080p WEB-DL"))
+    }
+
+    /** tests/names.txt: the same made-up files and readings the Mac and C# checks use. */
+    @Test fun names_file() {
+        val txt = generateSequence(File("").absoluteFile) { it.parentFile }.map { File(it, "tests/names.txt") }.first { it.exists() }
+        val root = File("/library")
+        val cases = txt.readLines().filter { it.isNotBlank() && !it.startsWith("#") }.map { it.split('\t') }
+        val got = Parser.parseAll(cases.map { File(root, it[0]) to it[1].toDouble() * 60 }, root)
+        val wrong = cases.zip(got).mapNotNull { (c, p0) ->
+            val p = if (p0.kind == Kind.MOVIE && p0.year == null && c[1].toDouble() < 40) p0.copy(kind = Kind.VIDEO) else p0
+            if (Parser.describe(p) != c[2]) "${c[0]}: expected ${c[2]}, got ${Parser.describe(p)}" else null
+        }
+        assertEquals(emptyList(), wrong)
+    }
+
+    @Test fun matches() {
+        assertEquals(1, Cinemeta.chooseMatch(listOf("Sister Show OVA" to 2011, "Sister Show" to 2010), "Sister Show", null, true))
+        assertEquals(0, Cinemeta.chooseMatch(listOf("Sister Show OVA" to 2011, "Sister Show" to 2010), "Sister Show OVA", null, true))
+        assertEquals(0, Cinemeta.chooseMatch(listOf("Attack on Titan" to 2013), "Shingeki no Kyojin", null, true))
     }
 
     private fun track(type: String, n: Int, lang: String, title: String = "", default: Boolean = false, forced: Boolean = false) =

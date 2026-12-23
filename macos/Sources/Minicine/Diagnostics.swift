@@ -3,6 +3,55 @@ import Foundation
 
 /// `Minicine --dump-tracks [folder]`: prints each file's tracks and what Minicine would pick. For checking the picker against real files.
 enum Diagnostics {
+    /// One reading as tests/names.txt writes it: "episode: Show S1E5", "movie: Film (2024)", "video: Clip".
+    static func describe(_ p: Parsed) -> String {
+        "\(p.kind.rawValue): \(p.title)" + (p.kind == .episode ? " S\(p.season ?? 1)E\(p.episode ?? 0)" : p.year.map { " (\($0))" } ?? "")
+    }
+
+    /// `Minicine --check-names tests/names.txt`: reads the listed (made-up) files and compares with the expected readings.
+    static func checkNamesIfAsked() {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--check-names"), i + 1 < args.count,
+              let text = try? String(contentsOfFile: args[i + 1], encoding: .utf8) else { return }
+        let root = URL(fileURLWithPath: "/library")
+        let cases = text.split(separator: "\n").filter { !$0.hasPrefix("#") && !String($0).trimmed.isEmpty }.map { $0.split(separator: "\t").map(String.init) }
+        let files: [(url: URL, duration: Double)] = cases.map { (root.appending(path: $0[0]), (Double($0[1]) ?? 0) * 60) }
+        var bad = 0
+        for (c, parsed) in zip(cases, Parser.parseAll(files, roots: [root])) {
+            var p = parsed
+            if p.kind == Kind.movie && p.year == nil && (Double(c[1]) ?? 0) < 40 { p.kind = Kind.video }
+            if describe(p) != c[2] { bad += 1; print("FAIL \(c[0])\n  expected \(c[2])\n  got      \(describe(p))") }
+        }
+        print(bad == 0 ? "names: all \(cases.count) read as expected" : "names: \(bad) of \(cases.count) wrong")
+        exit(bad == 0 ? 0 : 1)
+    }
+
+    /// `Minicine --dump-names [folder]`: how every video in the folder is read (kind, title, season, episode), one per line,
+    /// sorted. `minicine-cli --dump-names` must print the same.
+    static func dumpNamesIfAsked() {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--dump-names") else { return }
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        let root = URL(fileURLWithPath: i + 1 < args.count ? args[i + 1] : Paths.home.appending(path: "Downloads").path).standardizedFileURL
+        let done = DispatchSemaphore(value: 0)
+        Task.detached {
+            let files = Library.walk([root])
+            let probes = await Library.probeAll(files.map(\.url))
+            let playable = files.compactMap { f in probes[f.url].flatMap { $0.duration >= Library.minSeconds ? (f.url, $0.duration) : nil } }
+            let names = Parser.parseAll(playable, roots: [root])
+            var lines: [String] = []
+            for ((url, _), var p) in zip(playable, names) {
+                if p.kind == .movie && p.year == nil, let d = probes[url]?.duration, d < 40 * 60 { p.kind = .video }
+                let rel = String(url.standardizedFileURL.path.dropFirst(root.path.count + 1))
+                lines.append("\(rel)\t\(describe(p))")
+            }
+            print(lines.sorted().joined(separator: "\n"))
+            done.signal()
+        }
+        done.wait()
+        exit(0)
+    }
+
     static func dumpTracksIfAsked() {
         let args = CommandLine.arguments
         guard let i = args.firstIndex(of: "--dump-tracks") else { return }
