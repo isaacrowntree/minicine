@@ -314,6 +314,12 @@ final class Library: TransferHost {
         rebuild()
     }
 
+    /// Your place in something playing on the TV: saved where the player keeps its own, so either can carry on. 0 forgets it.
+    func savePlace(_ item: Item, _ t: Double) {
+        Library.setResume(t, for: item.url.path)
+        setLiveResume(item.id, t)
+    }
+
     private func update(_ id: String, _ f: (inout Item) -> Void) {
         guard let i = items.firstIndex(where: { $0.id == id }) else { return }
         f(&items[i])

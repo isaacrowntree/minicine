@@ -493,6 +493,50 @@ class Suite:
         self.r("cast-stop")
         until(lambda: not self.r("cast-status")["active"], 10, "cast still active")
 
+    @test("tv: asks again when the TV refuses to go to your place")
+    def t_cast_resume_refused(self):
+        self.need_tv()
+        name = "Foreign Default Subs (2025) 1080p.mkv"
+        assert self.r("set-resume", path=self.path(name), seconds=20.0)["ok"], "couldn't set a resume point"
+        self.cast(name, refuse_seeks=2)
+        self.wait_started()
+        seeks = until(lambda: self.tv.events("seek"), 15, "gave up after a refusal")
+        assert len(self.tv.events("seek_refused")) == 2 and abs(seeks[0]["target"] - 20) <= 1, f"{self.tv.log()}"
+        self.r("cast-stop")
+        until(lambda: not self.r("cast-status")["active"], 10, "cast still active")
+
+    @test("tv: a TV that won't go to your place says so, and your place is kept")
+    def t_cast_resume_never(self):
+        self.need_tv()
+        name = "English Film (1994) 1080p.mkv"
+        assert self.r("set-resume", path=self.path(name), seconds=26.0)["ok"], "couldn't set a resume point"
+        self.cast(name, refuse_seeks=99)
+        self.wait_started()
+        until(lambda: any("wouldn’t skip" in t for t in self.r("toasts")["toasts"]), 25, lambda: f"no message: {self.r('toasts')['toasts'][-3:]}")
+        self.r("cast-stop")
+        until(lambda: not self.r("cast-status")["active"], 10, "cast still active")
+        kept = self.r("item", path=self.path(name))["item"]["resume"]
+        assert kept == 26, f"your place became {kept}"
+
+    @test("tv: remembers your place, and the next cast goes there")
+    def t_cast_place(self):
+        self.need_tv()
+        name = "Foreign Default Subs (2025) 1080p.mkv"
+        assert self.r("set-resume", path=self.path(name), seconds=0.0)["ok"], "couldn't clear the resume point"
+        self.cast(name)
+        self.wait_started()
+        until(lambda: self.r("item", path=self.path(name))["item"]["resume"] >= 9, 25, lambda: f"not saved: {self.r('item', path=self.path(name))}")
+        self.r("cast-stop")
+        until(lambda: not self.r("cast-status")["active"], 10, "cast still active")
+        place = self.r("item", path=self.path(name))["item"]["resume"]
+        assert not self.tv.events("seek"), "went somewhere with no place saved"
+        self.cast(name)
+        self.wait_started()
+        seeks = until(lambda: self.tv.events("seek"), 10, "didn't go back to the saved place")
+        assert abs(seeks[0]["target"] - place) <= 1, f"saved {place}, went to {seeks[0]['target']}"
+        self.r("cast-stop")
+        until(lambda: not self.r("cast-status")["active"], 10, "cast still active")
+
     @test("tv: empty times while the TV loads are harmless")
     def t_cast_blank_times(self):
         # A TV that sent <RelTime></RelTime> while loading crashed the Mac app.
@@ -838,7 +882,7 @@ class DevicesSuite(ApiSuite):
 
 PLAYER = ["t_library", "t_play", "t_position", "t_pause", "t_next", "t_stop"]
 CAST = ["t_tvs", "t_cast_plays", "t_cast_controls", "t_cast_stop", "t_cast_anime", "t_cast_resume",
-        "t_cast_blank_times", "t_cast_remote_stop", "t_cast_watched", "t_cast_reject", "t_cast_unreachable", "t_cast_twice"]
+        "t_cast_resume_refused", "t_cast_resume_never", "t_cast_place", "t_cast_blank_times", "t_cast_remote_stop", "t_cast_watched", "t_cast_reject", "t_cast_unreachable", "t_cast_twice"]
 API = ["t_api_on", "t_api_read", "t_api_actions", "t_api_guard", "t_api_cast"]
 DEVICES = ["t_pair", "t_copy", "t_resume_transfer", "t_move", "t_fetch"]
 

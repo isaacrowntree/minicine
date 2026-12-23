@@ -248,6 +248,21 @@ public sealed class Library
         return 0;
     }
 
+    /// Writes the player's resume point for a file (see `ResumeFor`), keeping whatever else the player stored there.
+    public static void SetResume(string path, double t)
+    {
+        var f = System.IO.Path.Combine(Paths.WatchLater, Util.Md5(path).ToUpperInvariant());
+        try
+        {
+            var lines = File.Exists(f) ? File.ReadAllLines(f).Where(l => !l.StartsWith("start=", StringComparison.Ordinal)).ToList() : [];
+            if (t > 1) lines.Insert(0, "start=" + t.ToString("F6", System.Globalization.CultureInfo.InvariantCulture));
+            if (lines.Count == 0) { File.Delete(f); return; }
+            Directory.CreateDirectory(Paths.WatchLater);
+            File.WriteAllText(f, string.Join("\n", lines) + "\n");
+        }
+        catch { }
+    }
+
     DateTime? PlayedDate(string id) => state.Played.TryGetValue(id, out var ms) ? DateTimeOffset.FromUnixTimeMilliseconds((long)ms).UtcDateTime : null;
 
     public void RefreshResume()
@@ -429,6 +444,13 @@ public sealed class Library
         var it = Items.FirstOrDefault(i => i.Id == id);
         if (it is null || Math.Abs(it.Resume - t) < 5) return;
         it.Resume = t; Rebuild(); Notify();
+    }
+
+    /// Your place in something playing on the TV: saved where the player keeps its own, so either can carry on. 0 forgets it.
+    public void SavePlace(Item item, double t)
+    {
+        SetResume(item.Path, t);
+        SetLiveResume(item.Id, t);
     }
 
     public void Reveal(Item item) => Tools.Reveal(item.Path);

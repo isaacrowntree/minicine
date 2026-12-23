@@ -256,8 +256,8 @@ public sealed class Casting
         _ = Ssdp.SeekAsync(c, to);
     }
 
-    /// Asks the TV every 2 s what it's doing. Once it plays: resumes where the player left off (direct play only), marks
-    /// the item watched past 92%, and ends the cast when the TV stops (end of the video, or Stop on its remote).
+    /// Asks the TV every 2 s what it's doing. Once it plays: resumes at your saved place (direct play only) and keeps that
+    /// place up to date (`CastPlace`), marks the item watched past 92%, and ends the cast when the TV stops (end of the video, or Stop on its remote).
     void Watch(Guid id)
     {
         if (Current is not { } s || s.Tv.Control is not { } control) return;
@@ -265,7 +265,8 @@ public sealed class Casting
         _ = Task.Run(async () =>
         {
             int stoppedPolls = 0, failedPolls = 0;
-            bool resumed = false, markedWatched = false;
+            var markedWatched = false;
+            CastPlace? place = null;
             double lastPosition = 0, lastDuration = 0;
             while (!cts.IsCancellationRequested)
             {
@@ -286,14 +287,17 @@ public sealed class Casting
                     if (st.State == "PLAYING" && s.Phase != Phase.Started)
                     {
                         s.Phase = Phase.Started;
-                        if (!resumed && !s.Transcoding && s.Item.Resume > 5 && (st.Duration == 0 || s.Item.Resume < st.Duration * 0.92))
-                        {
-                            resumed = true;
-                            _ = Ssdp.SeekAsync(control, s.Item.Resume);
-                        }
+                        place = new CastPlace(s.Item.Resume, st.Duration, canSeek: !s.Transcoding);
                     }
                     if (st.State == "PLAYING" && st.Duration > 0) { lastPosition = st.Position; lastDuration = st.Duration; }
-                    if (!markedWatched && st.Duration > 0 && st.Position / st.Duration >= 0.92) { markedWatched = true; lib.SetWatched([s.Item], true); }
+                    if (!markedWatched && st.Duration > 0 && st.Position / st.Duration >= 0.92) { markedWatched = true; lib.SetWatched([s.Item], true); lib.SavePlace(s.Item, 0); }
+                    if (!markedWatched && place is { } pl)
+                    {
+                        var (what, t) = pl.Next(st.State, st.Position);
+                        if (what == CastPlace.Do.Save) lib.SavePlace(s.Item, t);
+                        else if (what == CastPlace.Do.GaveUp) lib.ShowToast($"{s.Tv.Name} wouldn’t skip to {Clock(t)}. Use its remote.");
+                        else if (what == CastPlace.Do.Seek) _ = Task.Run(async () => { if (!await Ssdp.SeekAsync(control, t)) lib.Post(pl.Refused); });
+                    }
                     if (st.TransportStatus == "ERROR_OCCURRED" && !Started) { Stop(); lib.ShowToast($"{s.Tv.Name} couldn’t play this file"); done.SetResult(true); return; }
                     if (Started && st.State is "STOPPED" or "NO_MEDIA_PRESENT")
                     {
@@ -301,7 +305,10 @@ public sealed class Casting
                         {
                             // Polls are 2 s apart, so the end can fall between them: stopping in the last moments counts.
                             if (!markedWatched && lastDuration > 0 && (lastPosition >= lastDuration * 0.92 || lastDuration - lastPosition <= 5))
+                            {
                                 lib.SetWatched([s.Item], true);
+                                lib.SavePlace(s.Item, 0);
+                            }
                             Stop(); done.SetResult(true); return;
                         }
                     }
@@ -314,10 +321,11 @@ public sealed class Casting
         });
     }
 
+    static string Clock(double s) { var t = TimeSpan.FromSeconds((int)s); return t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes}:{t.Seconds:00}"; }
+
     /// What the TV bar says the TV is doing.
     public string StatusLine(DateTime? now = null)
     {
-        static string T(double s) { var t = TimeSpan.FromSeconds((int)s); return t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes}:{t.Seconds:00}"; }
         if (Current is not { } c) return "";
         switch (c.Phase)
         {
@@ -329,7 +337,7 @@ public sealed class Casting
                                    : "Still waiting. Check the TV: allow this computer if it asks, or it may not be able to play this file.";
             default:
                 if (Status is not { } s) return "Playing";
-                var time = s.Duration > 0 ? $" · {T(s.Position)} of {T(s.Duration)}" : "";
+                var time = s.Duration > 0 ? $" · {Clock(s.Position)} of {Clock(s.Duration)}" : "";
                 return s.State switch { "PLAYING" => "Playing" + time, "PAUSED_PLAYBACK" => "Paused" + time, "TRANSITIONING" => "Loading…" + time, _ => "Stopped" };
         }
     }
@@ -490,4 +498,49 @@ public static class Ssdp
         var t = TimeSpan.FromSeconds((int)seconds);
         return (await SoapAsync(control, "Seek", $"<Unit>REL_TIME</Unit><Target>{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}</Target>"))?.Contains("SeekResponse") == true;
     }
+}
+
+/// Your place in what the TV is playing: gets the TV to the saved place, then keeps the saved place up to date.
+/// Until the TV is there nothing is saved, or its first minutes would replace the place you want.
+/// Mirrors CastPlace in macos/Sources/Minicine/Casting.swift.
+public sealed class CastPlace
+{
+    public const int Attempts = 5;
+    public enum Do { Nothing, Seek, Save, GaveUp }
+
+    readonly double target;
+    bool pending;
+    int tries, wait;
+    double saved;
+    /// Below this nothing is saved: the TV started from the beginning although there was a place to go to.
+    double floor;
+
+    public CastPlace(double resume, double duration, bool canSeek)
+    {
+        var wanted = resume > 5 && (duration == 0 || resume < duration * 0.92);
+        target = saved = resume;
+        pending = wanted && canSeek;
+        floor = wanted && !canSeek ? 60 : 1;
+    }
+
+    /// What to do about the TV's latest answer (every 2 s).
+    public (Do What, double At) Next(string state, double position)
+    {
+        if (state is not ("PLAYING" or "PAUSED_PLAYBACK")) return (Do.Nothing, 0);
+        if (pending)
+        {
+            // Seeks land on a keyframe, so a little early is there.
+            if (tries > 0 && position >= target - Math.Min(15, target / 4)) pending = false;
+            else if (state != "PLAYING") return (Do.Nothing, 0);          // LG refuses to seek while paused
+            else if (wait > 0) { wait--; return (Do.Nothing, 0); }        // accepted: give it time to load
+            else if (tries >= Attempts) { pending = false; floor = 60; return (Do.GaveUp, target); }
+            else { tries++; wait = 2; return (Do.Seek, target); }
+        }
+        if (position <= floor || Math.Abs(position - saved) < 5) return (Do.Nothing, 0);
+        saved = position;
+        return (Do.Save, position);
+    }
+
+    /// The TV said no: ask again next time instead of waiting for it.
+    public void Refused() => wait = 0;
 }

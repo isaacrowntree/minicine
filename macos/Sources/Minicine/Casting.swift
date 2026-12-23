@@ -19,6 +19,48 @@ struct TVStatus: Equatable, Sendable {
     var duration: Double
 }
 
+/// Your place in what the TV is playing: gets the TV to the saved place, then keeps the saved place up to date.
+/// Until the TV is there nothing is saved, or its first minutes would replace the place you want.
+/// Mirrors CastPlace in core/Minicine.Core/Casting.cs.
+struct CastPlace {
+    static let attempts = 5
+    private let target: Double
+    private var pending: Bool
+    private var tries = 0, wait = 0
+    private var saved: Double
+    /// Below this nothing is saved: the TV started from the beginning although there was a place to go to.
+    private var floor: Double
+
+    init(resume: Double, duration: Double, canSeek: Bool) {
+        let wanted = resume > 5 && (duration == 0 || resume < duration * 0.92)
+        target = resume
+        saved = resume
+        pending = wanted && canSeek
+        floor = wanted && !canSeek ? 60 : 1
+    }
+
+    enum Step: Equatable { case nothing, seek(Double), save(Double), gaveUp(Double) }
+
+    /// What to do about the TV's latest answer (every 2 s).
+    mutating func step(_ state: String, _ position: Double) -> Step {
+        guard state == "PLAYING" || state == "PAUSED_PLAYBACK" else { return .nothing }
+        if pending {
+            // Seeks land on a keyframe, so a little early is there.
+            if tries > 0, position >= target - min(15, target / 4) { pending = false }
+            else if state != "PLAYING" { return .nothing }          // LG refuses to seek while paused
+            else if wait > 0 { wait -= 1; return .nothing }         // accepted: give it time to load
+            else if tries >= CastPlace.attempts { pending = false; floor = 60; return .gaveUp(target) }
+            else { tries += 1; wait = 2; return .seek(target) }
+        }
+        guard position > floor, abs(position - saved) >= 5 else { return .nothing }
+        saved = position
+        return .save(position)
+    }
+
+    /// The TV said no: ask again next time instead of waiting for it.
+    mutating func refused() { wait = 0 }
+}
+
 /// "Play on TV" through go2tv (https://github.com/alexballas/go2tv), run like IINA: Minicine finds the TVs, picks the
 /// tracks, and hands the file to go2tv, which serves it to the TV over DLNA. Minicine asks the TV itself (UPnP
 /// AVTransport) what it's doing, so the bar shows real progress, and a cast that never starts says why.
@@ -194,13 +236,13 @@ final class Casting {
         }
     }
 
-    /// Asks the TV every 2 s what it's doing. Once it plays: resumes where IINA left off (direct play only), marks the
-    /// item watched past 92%, and ends the cast when the TV stops (end of the video, or Stop on its remote).
+    /// Asks the TV every 2 s what it's doing. Once it plays: resumes at your saved place (direct play only) and keeps that
+    /// place up to date (`CastPlace`), marks the item watched past 92%, and ends the cast when the TV stops (end of the video, or Stop on its remote).
     private func watch(_ id: UUID, lib: Library) {
         guard let s = current, let control = s.tv.control else { return }
         watcher = Task { [weak self] in
             var stoppedPolls = 0, failedPolls = 0
-            var resumed = false, markedWatched = false
+            var place: CastPlace?, markedWatched = false
             var lastPosition = 0.0, lastDuration = 0.0
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2))
@@ -216,15 +258,23 @@ final class Casting {
                 self.status = st
                 if st.state == "PLAYING", self.current?.phase != .started {
                     self.current?.phase = .started
-                    if !resumed, !s.transcoding, s.item.resume > 5, st.duration == 0 || s.item.resume < st.duration * 0.92 {
-                        resumed = true
-                        _ = await SSDP.seek(control, to: s.item.resume)
-                    }
+                    place = CastPlace(resume: s.item.resume, duration: st.duration, canSeek: !s.transcoding)
                 }
                 if st.state == "PLAYING", st.duration > 0 { lastPosition = st.position; lastDuration = st.duration }
                 if !markedWatched, st.duration > 0, st.position / st.duration >= 0.92 {
                     markedWatched = true
                     lib.setWatched([s.item], true)
+                    lib.savePlace(s.item, 0)
+                }
+                if !markedWatched, let step = place?.step(st.state, st.position) {
+                    switch step {
+                    case .nothing: break
+                    case .save(let t): lib.savePlace(s.item, t)
+                    case .gaveUp(let t): lib.showToast("\(s.tv.name) wouldn’t skip to \(clock(t)). Use its remote.")
+                    case .seek(let t):
+                        if await !SSDP.seek(control, to: t) { place?.refused() }
+                        guard !Task.isCancelled, self.current?.id == id else { return }
+                    }
                 }
                 if st.transportStatus == "ERROR_OCCURRED", !self.started {
                     self.stop(); lib.showToast("\(s.tv.name) couldn’t play this file"); return
@@ -235,6 +285,7 @@ final class Casting {
                         // Polls are 2 s apart, so the end can fall between them: stopping in the last moments counts.
                         if !markedWatched, lastDuration > 0, lastPosition >= lastDuration * 0.92 || lastDuration - lastPosition <= 5 {
                             lib.setWatched([s.item], true)
+                            lib.savePlace(s.item, 0)
                         }
                         self.stop(); return
                     }

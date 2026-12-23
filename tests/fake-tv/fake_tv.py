@@ -9,6 +9,7 @@ Tests steer it over HTTP (POST JSON to /_config):
   {"start_delay": 3}       seconds between Play and PLAYING (the "allow this device?" prompt, loading)
   {"reject": true}         refuse the next file: CurrentTransportStatus ERROR_OCCURRED, then STOPPED
   {"blank_times": true}    empty RelTime / TrackDuration until it plays (some TVs do this while loading)
+  {"refuse_seeks": 2}      answer the next 2 Seeks with UPnP error 501 (LG does while paused or loading)
   {"silent": true}         stop answering AVTransport (switched off / left the network)
   POST /_remote_stop       someone pressed Stop on the TV's remote
   POST /_reset             back to defaults, log cleared
@@ -35,7 +36,7 @@ def reset():
     with lock:
         events.clear()
         config.clear()
-        config.update(start_delay=1.0, reject=False, silent=False, blank_times=False)
+        config.update(start_delay=1.0, reject=False, silent=False, blank_times=False, refuse_seeks=0)
         state.clear()
         state.update(uri="", meta="", subtitles=[], transport="NO_MEDIA_PRESENT", status="OK", duration=0.0,
                      base=0.0, since=None, play_at=None, volume=30, generation=0)
@@ -212,6 +213,11 @@ class H(BaseHTTPRequestHandler):
             elif action == "Stop":
                 state.update(transport="STOPPED", base=0.0, since=None)
                 log(event="stop")
+            elif action == "Seek" and config["refuse_seeks"] > 0:
+                config["refuse_seeks"] -= 1
+                log(event="seek_refused")
+                self.send(500, "<s:Envelope><s:Body><s:Fault><errorCode>501</errorCode></s:Fault></s:Body></s:Envelope>")
+                return
             elif action == "Seek":
                 target = seconds(arg("Target"))
                 state.update(base=target, since=time.time() if state["transport"] == "PLAYING" else None)
