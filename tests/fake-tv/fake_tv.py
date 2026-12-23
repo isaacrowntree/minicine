@@ -8,6 +8,7 @@ Stop, and stops by itself at the end. Every command and fetch is logged as one J
 Tests steer it over HTTP (POST JSON to /_config):
   {"start_delay": 3}       seconds between Play and PLAYING (the "allow this device?" prompt, loading)
   {"reject": true}         refuse the next file: CurrentTransportStatus ERROR_OCCURRED, then STOPPED
+  {"blank_times": true}    empty RelTime / TrackDuration until it plays (some TVs do this while loading)
   {"silent": true}         stop answering AVTransport (switched off / left the network)
   POST /_remote_stop       someone pressed Stop on the TV's remote
   POST /_reset             back to defaults, log cleared
@@ -34,7 +35,7 @@ def reset():
     with lock:
         events.clear()
         config.clear()
-        config.update(start_delay=1.0, reject=False, silent=False)
+        config.update(start_delay=1.0, reject=False, silent=False, blank_times=False)
         state.clear()
         state.update(uri="", meta="", subtitles=[], transport="NO_MEDIA_PRESENT", status="OK", duration=0.0,
                      base=0.0, since=None, play_at=None, volume=30, generation=0)
@@ -221,8 +222,10 @@ class H(BaseHTTPRequestHandler):
                        f"<CurrentTransportStatus>{state['status']}</CurrentTransportStatus><CurrentSpeed>1</CurrentSpeed>")
             elif action == "GetPositionInfo":
                 p = position()
-                out = (f"<Track>1</Track><TrackDuration>{clock(state['duration'])}</TrackDuration><TrackURI>{html.escape(state['uri'])}</TrackURI>"
-                       f"<RelTime>{clock(p)}</RelTime><AbsTime>{clock(p)}</AbsTime>")
+                blank = config["blank_times"] and state["transport"] != "PLAYING"
+                now, total = ("", "") if blank else (clock(p), clock(state["duration"]))
+                out = (f"<Track>1</Track><TrackDuration>{total}</TrackDuration><TrackURI>{html.escape(state['uri'])}</TrackURI>"
+                       f"<RelTime>{now}</RelTime><AbsTime>{now}</AbsTime>")
             elif action == "GetMediaInfo":
                 out = f"<CurrentURI>{html.escape(state['uri'])}</CurrentURI>"
             elif action == "GetVolume":

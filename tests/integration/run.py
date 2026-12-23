@@ -493,6 +493,15 @@ class Suite:
         self.r("cast-stop")
         until(lambda: not self.r("cast-status")["active"], 10, "cast still active")
 
+    @test("tv: empty times while the TV loads are harmless")
+    def t_cast_blank_times(self):
+        # A TV that sent <RelTime></RelTime> while loading crashed the Mac app.
+        self.cast("English Film (1994) 1080p.mkv", delay=6, blank_times=True)
+        self.wait_started()
+        until(lambda: self.r("cast-status")["position"] > 0, 10, lambda: f"no position: {self.r('cast-status')}")
+        self.r("cast-stop")
+        until(lambda: not self.r("cast-status")["active"], 10, "cast still active")
+
     @test("tv: Stop on the TV's remote ends the cast")
     def t_cast_remote_stop(self):
         self.need_tv()
@@ -829,7 +838,7 @@ class DevicesSuite(ApiSuite):
 
 PLAYER = ["t_library", "t_play", "t_position", "t_pause", "t_next", "t_stop"]
 CAST = ["t_tvs", "t_cast_plays", "t_cast_controls", "t_cast_stop", "t_cast_anime", "t_cast_resume",
-        "t_cast_remote_stop", "t_cast_watched", "t_cast_reject", "t_cast_unreachable", "t_cast_twice"]
+        "t_cast_blank_times", "t_cast_remote_stop", "t_cast_watched", "t_cast_reject", "t_cast_unreachable", "t_cast_twice"]
 API = ["t_api_on", "t_api_read", "t_api_actions", "t_api_guard", "t_api_cast"]
 DEVICES = ["t_pair", "t_copy", "t_resume_transfer", "t_move", "t_fetch"]
 

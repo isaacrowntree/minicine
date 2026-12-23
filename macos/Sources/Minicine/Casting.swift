@@ -377,8 +377,9 @@ enum SSDP {
             return String(x[a.upperBound..<b.lowerBound])
         }
         func secs(_ s: String?) -> Double {
-            guard let s else { return 0 }
-            let p = s.split(separator: ".")[0].split(separator: ":").compactMap { Double($0) }
+            // TVs send an empty time while a video loads, and splitting "" gives no parts at all.
+            guard let whole = s?.split(separator: ".").first else { return 0 }
+            let p = whole.split(separator: ":").compactMap { Double($0) }
             return p.count == 3 ? p[0] * 3600 + p[1] * 60 + p[2] : 0
         }
         guard let info = await call("GetTransportInfo"), let state = tag(info, "CurrentTransportState") else { return nil }
